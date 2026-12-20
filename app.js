@@ -548,11 +548,322 @@
     if (el) el.textContent = sc[id];
   }
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && S.timer?.running) {
+    if (document.visibilityState !== "visible") return;
+    if (S.timer?.running) {
       keepAwake(true); // браузер снимает блокировку при сворачивании — берём заново
       tick();
     }
+    if (S.ghostRun?.running) {
+      keepAwake(true);
+      ghostTick();
+    }
   });
+
+  // ---------- гостинг с голосом ----------
+  // Точки: 0 перёд-лево, 1 перёд-право, 2 сбоку-лево, 3 сбоку-право, 4 зад-лево, 5 зад-право.
+  // Голос называет случайную точку, ты бежишь от T, имитируешь удар и возвращаешься на T до следующей команды.
+  const GHOST_PTS = [
+    { word: "Лево вперёд", short: "Перёд ←", x: 32, y: 34 },
+    { word: "Право вперёд", short: "Перёд →", x: 168, y: 34 },
+    { word: "Лево сбоку", short: "Сбоку ←", x: 26, y: 145 },
+    { word: "Право сбоку", short: "Сбоку →", x: 174, y: 145 },
+    { word: "Лево назад", short: "Зад ←", x: 32, y: 232 },
+    { word: "Право назад", short: "Зад →", x: 168, y: 232 },
+  ];
+  const GHOST_PRESETS = {
+    1: { label: "Новичок", sets: 4, work: 30, rest: 30, interval: 4 },
+    2: { label: "Средний", sets: 6, work: 40, rest: 40, interval: 3.2 },
+    3: { label: "Сильный", sets: 8, work: 45, rest: 20, interval: 2.5 },
+  };
+  const GHOST_READY = 5; // секунд на то, чтобы встать на T
+  const ghostCfg = () => {
+    if (!S.ghostCfg)
+      S.ghostCfg = {
+        ...GHOST_PRESETS[Math.min(3, S.profile.level || 1)],
+        points: 6,
+        style: "words",
+      };
+    delete S.ghostCfg.label;
+    return S.ghostCfg;
+  };
+  const ghostTotalSec = (c) => c.sets * c.work + (c.sets - 1) * c.rest;
+  const ghostActive = (c) =>
+    c.points === 4 ? [0, 1, 4, 5] : [0, 1, 2, 3, 4, 5];
+  let ghostH = null;
+  let ghostLastBeep = null;
+
+  function ghostCall() {
+    const r = S.ghostRun,
+      c = ghostCfg();
+    const pool = ghostActive(c).filter((p) => p !== r.pt);
+    r.pt = pick(pool);
+    r.calls++;
+    r.setCalls++;
+    if (S.profile.voice === false) beep(1040, 0.12);
+    else say(c.style === "numbers" ? String(r.pt + 1) : GHOST_PTS[r.pt].word);
+    vibrate(40);
+    save();
+  }
+  function ghostPhase(phase, sec) {
+    const r = S.ghostRun;
+    r.phase = phase;
+    r.endsAt = Date.now() + sec * 1000;
+    r.leftMs = sec * 1000;
+    ghostLastBeep = null;
+    if (phase === "work") {
+      r.setCalls = 0;
+      r.pt = null;
+      beep(990, 0.3);
+      ghostCall();
+      r.nextCallAt = Date.now() + ghostCfg().interval * 1000;
+    } else if (phase === "rest") {
+      r.pt = null;
+      beep(520, 0.4);
+      vibrate([200, 100, 200]);
+      say(`Отдых. Следующий подход ${r.set + 1}.`);
+    }
+    save();
+  }
+  function ghostTick() {
+    const r = S.ghostRun;
+    if (!r || !r.running) return;
+    const now = Date.now();
+    r.spentMs += now - (r.lastTs || now);
+    r.lastTs = now;
+    const c = ghostCfg();
+    const left = r.endsAt - now;
+    const s = Math.max(0, Math.ceil(left / 1000));
+    if (r.phase !== "work" && s <= 3 && s > 0 && ghostLastBeep !== s) {
+      ghostLastBeep = s;
+      beep(660, 0.1);
+    }
+    if (left <= 0) {
+      if (r.phase === "ready") {
+        r.set = 1;
+        ghostPhase("work", c.work);
+      } else if (r.phase === "work") {
+        if (r.set >= c.sets) return ghostFinish(false);
+        ghostPhase("rest", c.rest);
+      } else {
+        r.set++;
+        ghostPhase("work", c.work);
+      }
+      return render();
+    }
+    // следующая команда, если до конца подхода хватает времени добежать
+    if (r.phase === "work" && now >= r.nextCallAt) {
+      if (left > c.interval * 600) ghostCall();
+      r.nextCallAt = Math.max(r.nextCallAt + c.interval * 1000, now + 200);
+    }
+    ghostPaint();
+  }
+  // точечное обновление экрана без перерисовки (чтобы ничего не мигало)
+  function ghostPaint() {
+    const r = S.ghostRun;
+    if (!r) return;
+    const left = r.running ? r.endsAt - Date.now() : r.leftMs;
+    const s = Math.max(0, Math.ceil(left / 1000));
+    const clock = $("#gClock");
+    if (clock) clock.textContent = fmtClock(s);
+    const c = ghostCfg();
+    const full =
+      r.phase === "work" ? c.work : r.phase === "rest" ? c.rest : GHOST_READY;
+    const bar = $("#gBar");
+    if (bar) bar.style.width = `${100 * (1 - left / 1000 / full)}%`;
+    $$(".gpt").forEach((el) =>
+      el.classList.toggle("hot", +el.dataset.p === r.pt),
+    );
+    const ray = $("#gRay");
+    if (ray) {
+      const p = GHOST_PTS[r.pt];
+      ray.style.display = p ? "" : "none";
+      if (p) {
+        ray.setAttribute("x2", p.x);
+        ray.setAttribute("y2", p.y);
+      }
+    }
+    const big = $("#gBig");
+    if (big)
+      big.textContent =
+        r.phase === "work" && r.pt != null
+          ? c.style === "numbers"
+            ? r.pt + 1
+            : GHOST_PTS[r.pt].short
+          : r.phase === "rest"
+            ? "Отдых"
+            : "На T";
+    const n = $("#gCalls");
+    if (n) n.textContent = r.calls;
+  }
+  function ghostStart() {
+    const c = ghostCfg();
+    S.ghostRun = {
+      phase: "ready",
+      set: 0,
+      running: true,
+      calls: 0,
+      setCalls: 0,
+      pt: null,
+      spentMs: 0,
+      lastTs: Date.now(),
+    };
+    beep(); // звук и речь по жесту пользователя — иначе iOS их не пустит
+    say(
+      `Гостинг. ${c.sets} ${plural(c.sets, "подход", "подхода", "подходов")}. Встань на T.`,
+    );
+    ghostPhase("ready", GHOST_READY);
+    keepAwake(true);
+    clearInterval(ghostH);
+    ghostH = setInterval(ghostTick, 100);
+  }
+  function ghostPause() {
+    const r = S.ghostRun;
+    const now = Date.now();
+    if (r.running) {
+      r.leftMs = r.endsAt - now;
+      r.callLeftMs = (r.nextCallAt || now) - now;
+      r.running = false;
+      clearInterval(ghostH);
+      keepAwake(false);
+      speechSynthesis?.cancel?.();
+    } else {
+      r.endsAt = now + r.leftMs;
+      r.nextCallAt = now + Math.max(0, r.callLeftMs || 0);
+      r.lastTs = now;
+      r.running = true;
+      keepAwake(true);
+      clearInterval(ghostH);
+      ghostH = setInterval(ghostTick, 100);
+    }
+    save();
+    render();
+  }
+  function ghostFinish(early) {
+    const r = S.ghostRun;
+    clearInterval(ghostH);
+    keepAwake(false);
+    r.running = false;
+    r.early = early;
+    r.phase = "done";
+    if (!early) {
+      beep(990, 0.5);
+      vibrate([300, 120, 300]);
+      say("Гостинг завершён. Отличная работа!");
+    }
+    save();
+    render();
+  }
+  // Challenge Point: успевал — темп растёт, не успевал — команды реже
+  function ghostVerdict(v) {
+    const r = S.ghostRun,
+      c = ghostCfg();
+    const before = c.interval;
+    if (v === "hard") c.interval = Math.min(8, +(c.interval + 0.3).toFixed(1));
+    if (v === "easy")
+      c.interval = Math.max(1.5, +(c.interval - 0.2).toFixed(1));
+    (S.ghostLog = S.ghostLog || []).push({
+      date: today(),
+      sets: r.early ? r.set : c.sets,
+      work: c.work,
+      rest: c.rest,
+      interval: before,
+      points: c.points,
+      calls: r.calls,
+      verdict: v,
+    });
+    const min = Math.max(1, Math.round(r.spentMs / 60000));
+    // ориентир упражнения «гостинг по 6 точкам» — касаний за 30 с при выдержанном темпе
+    const scores =
+      v !== "hard" && c.points === 6 && !r.early
+        ? [{ drill: "m_six", v: Math.round(30 / before) }]
+        : [];
+    S.ghostRun = null;
+    save();
+    toast(
+      before === c.interval
+        ? "Темп оставлен прежним"
+        : `Темп в следующий раз: команда каждые ${c.interval} с`,
+    );
+    render();
+    openSessionForm({
+      date: today(),
+      type: "fitness",
+      min,
+      rpe: v === "hard" ? 8 : v === "easy" ? 5 : 7,
+      skills: ["movement", "fitness"],
+      drills: ["m_six"],
+      scores,
+      notes: `Гостинг: ${r.early ? r.set : c.sets}×${c.work} с / отдых ${c.rest} с, команда каждые ${before} с, ${c.points} точек, ${r.calls} команд.`,
+    });
+  }
+
+  function ghostCourtSvg(c, pt) {
+    const act = ghostActive(c);
+    const p = GHOST_PTS[pt];
+    return `<svg class="gcourt" viewBox="0 0 200 260" aria-hidden="true">
+      <rect x="2" y="2" width="196" height="256" rx="4" class="gc-line"/>
+      <line x1="2" y1="145" x2="198" y2="145" class="gc-line"/>
+      <line x1="100" y1="145" x2="100" y2="258" class="gc-line"/>
+      <rect x="2" y="145" width="50" height="43" class="gc-line"/>
+      <rect x="148" y="145" width="50" height="43" class="gc-line"/>
+      <text x="100" y="16" class="gc-wall">передняя стена</text>
+      <line id="gRay" x1="100" y1="145" x2="${p ? p.x : 100}" y2="${p ? p.y : 145}" class="gc-ray" style="${p ? "" : "display:none"}"/>
+      <circle cx="100" cy="145" r="7" class="gc-t"/>
+      ${act
+        .map(
+          (i) =>
+            `<g class="gpt ${i === pt ? "hot" : ""}" data-p="${i}"><circle cx="${GHOST_PTS[i].x}" cy="${GHOST_PTS[i].y}" r="17"/><text x="${GHOST_PTS[i].x}" y="${GHOST_PTS[i].y + 6}">${i + 1}</text></g>`,
+        )
+        .join("")}
+    </svg>`;
+  }
+
+  function ghostRunView() {
+    const r = S.ghostRun,
+      c = ghostCfg();
+    if (r.phase === "done") {
+      return `<div class="court">
+        <div class="court-title">${r.early ? "Гостинг остановлен" : "Гостинг завершён"}</div>
+        <div class="gstats"><div><b>${r.early ? r.set : c.sets}</b><span>подходов</span></div><div><b>${r.calls}</b><span>команд</span></div><div><b>${Math.max(1, Math.round(r.spentMs / 60000))}</b><span>мин</span></div></div>
+        <p class="muted">Темп был: команда каждые <b>${c.interval} с</b>. Ты успевал вернуться на T до следующей команды?</p>
+        <div class="gverdict">
+          <button class="btn big" data-gv="hard">Не успевал</button>
+          <button class="btn big primary" data-gv="ok">В самый раз</button>
+          <button class="btn big green" data-gv="easy">Легко</button>
+        </div>
+        <p class="muted small">«Не успевал» — в следующий раз команды будут реже на 0,3 с, «Легко» — чаще на 0,2 с. После выбора откроется запись в дневник.</p>
+      </div>`;
+    }
+    const left = r.running ? r.endsAt - Date.now() : r.leftMs;
+    const s = Math.max(0, Math.ceil(left / 1000));
+    const full =
+      r.phase === "work" ? c.work : r.phase === "rest" ? c.rest : GHOST_READY;
+    const voiceOn = S.profile.voice !== false;
+    const label =
+      r.phase === "work"
+        ? `Подход ${r.set} из ${c.sets}`
+        : r.phase === "rest"
+          ? `Отдых · далее подход ${r.set + 1} из ${c.sets}`
+          : "Приготовься";
+    return `<div class="court ghost-run ph-${r.phase}">
+      <div class="court-top"><span>${label}</span>
+        <button class="btn sm ghost" id="tVoice">${voiceOn ? "Голос: вкл" : "Голос: выкл"}</button></div>
+      <div class="court-bar"><i id="gBar" style="width:${100 * (1 - left / 1000 / full)}%"></i></div>
+      <div class="gwrap">
+        ${ghostCourtSvg(c, r.phase === "work" ? r.pt : null)}
+        <div class="gside">
+          <div class="gbig" id="gBig">${r.phase === "work" && r.pt != null ? (c.style === "numbers" ? r.pt + 1 : GHOST_PTS[r.pt].short) : r.phase === "rest" ? "Отдых" : "На T"}</div>
+          <div class="court-clock gclock ${r.running ? "" : "paused"}" id="gClock">${fmtClock(s)}</div>
+          <div class="muted">команд: <b id="gCalls">${r.calls}</b> · каждые ${c.interval} с</div>
+        </div>
+      </div>
+      <div class="court-cue">Сплит-степ на T перед каждой командой</div>
+      <div class="court-ctrl">
+        <button class="btn big" id="gStop">■ Стоп</button>
+        <button class="btn big primary" id="gPause">${r.running ? "❚❚ Пауза" : "▶ Старт"}</button>
+        <button class="btn big" id="gSkip">Далее ⏭</button>
+      </div></div>`;
+  }
   // ---------- views ----------
   const V = {};
 
@@ -604,6 +915,52 @@
             : `<div class="empty small">Запиши хотя бы один матч с подсчётом ошибок и виннеров</div>`
         }</div>
         <div class="card"><h3>Ближайшая цель</h3>${goal ? goalRow(goal) : `<div class="empty small">Поставь цель-процесс, например: «3 соло-тренировки в неделю по 30 минут»</div><a class="btn" href="#goals">Добавить цель</a>`}</div>
+      </div>`;
+  };
+
+  V.ghost = () => {
+    if (S.ghostRun) return ghostRunView();
+    const c = ghostCfg();
+    const log = (S.ghostLog || []).slice(-6).reverse();
+    const vName = { hard: "не успевал", ok: "в самый раз", easy: "легко" };
+    const tot = ghostTotalSec(c);
+    return `
+      <div class="page-head"><div><h1>Гостинг с голосом</h1><p class="muted">Телефон называет случайный угол — беги от T, имитируй удар и возвращайся на T до следующей команды. Случайный порядок ближе к игре, чем заученная схема: ты учишься читать и реагировать. Положи телефон у передней стены экраном к себе.</p></div></div>
+      <div class="card">
+        <div class="row gpresets">${Object.entries(GHOST_PRESETS)
+          .map(
+            ([k, p]) =>
+              `<button class="btn sm" data-gpreset="${k}">${p.label}: ${p.sets}×${p.work} с / ${p.rest} с, команда каждые ${p.interval} с</button>`,
+          )
+          .join("")}</div>
+        <div class="grid g3 mt">
+          <label>Подходов<input id="gSets" type="number" min="1" max="20" value="${c.sets}"></label>
+          <label>Работа, с<input id="gWork" type="number" min="10" max="180" step="5" value="${c.work}"></label>
+          <label>Отдых, с<input id="gRest" type="number" min="5" max="180" step="5" value="${c.rest}"></label>
+          <label>Команда каждые, с<input id="gInt" type="number" min="1.5" max="8" step="0.1" value="${c.interval}"></label>
+          <label>Точки<select id="gPts"><option value="6">6: углы + боковые</option><option value="4" ${c.points === 4 ? "selected" : ""}>4: только углы</option></select></label>
+          <label>Команды<select id="gStyle"><option value="words">Словами: «лево вперёд»</option><option value="numbers" ${c.style === "numbers" ? "selected" : ""}>Номерами: «три»</option></select></label>
+        </div>
+        <div class="spread mt"><span class="muted small" id="gTotal">Всего ≈ ${Math.round(tot / 60)} мин · около ${Math.floor(c.work / c.interval) * c.sets} команд</span>
+          <div class="row"><button class="btn" id="gTest">🔈 Проверить голос</button><button class="btn green" id="gGo">▶ Начать</button></div></div>
+      </div>
+      <div class="grid g2 mt">
+        <div class="card"><h3>Схема точек</h3>${ghostCourtSvg(c, null)}<p class="muted small">1–2 — передние углы, 3–4 — боковые у линии подачи (воллеи), 5–6 — задние углы. Лево и право — когда смотришь на переднюю стену.</p></div>
+        <div class="card"><h3>Как прогрессировать</h3>
+          <ul class="small"><li>Качество важнее скорости: сплит-степ на T перед каждой командой, выпад правильной ногой, полный замах-имитация.</li>
+          <li>После тренировки отметь, успевал ли. «Не успевал» — команды станут реже, «Легко» — чаще. Так нагрузка держится на грани возможностей (Challenge Point).</li>
+          <li>Отдых 1:1 развивает выносливость, короткий (1:2 и меньше) — работу под усталостью, как в длинном розыгрыше.</li>
+          <li>1–2 раза в неделю достаточно, не в день перед матчем.</li></ul>
+          <h3 class="mt">Последние</h3>${
+            log.length
+              ? log
+                  .map(
+                    (g) =>
+                      `<div class="list-item small"><b>${fmt(g.date)}</b> · ${g.sets}×${g.work}/${g.rest} с · каждые ${g.interval} с · ${g.calls} команд · <span class="muted">${vName[g.verdict]}</span></div>`,
+                  )
+                  .join("")
+              : `<div class="empty small">Пока нет записей</div>`
+          }</div>
       </div>`;
   };
 
@@ -1149,6 +1506,73 @@
       if (confirm("Завершить тренировку и записать её в дневник?"))
         finishSession(true);
     });
+    // ghost
+    const gRead = () => {
+      const c = ghostCfg();
+      const num = (sel, lo, hi, def) => {
+        const v = parseFloat($(sel)?.value);
+        return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def;
+      };
+      c.sets = Math.round(num("#gSets", 1, 20, c.sets));
+      c.work = Math.round(num("#gWork", 10, 180, c.work));
+      c.rest = Math.round(num("#gRest", 5, 180, c.rest));
+      c.interval = +num("#gInt", 1.5, 8, c.interval).toFixed(1);
+      c.points = +($("#gPts")?.value || c.points);
+      c.style = $("#gStyle")?.value || c.style;
+      save();
+      return c;
+    };
+    on("#gSets, #gWork, #gRest, #gInt", "change", () => {
+      const c = gRead();
+      const el = $("#gTotal");
+      if (el)
+        el.textContent = `Всего ≈ ${Math.round(ghostTotalSec(c) / 60)} мин · около ${Math.floor(c.work / c.interval) * c.sets} команд`;
+    });
+    on("#gPts, #gStyle", "change", () => {
+      gRead();
+      render();
+    });
+    on("[data-gpreset]", "click", (e) => {
+      const p = GHOST_PRESETS[e.currentTarget.dataset.gpreset];
+      Object.assign(ghostCfg(), {
+        sets: p.sets,
+        work: p.work,
+        rest: p.rest,
+        interval: p.interval,
+      });
+      save();
+      render();
+    });
+    on("#gTest", "click", () => {
+      const c = gRead();
+      beep();
+      if (S.profile.voice === false)
+        return toast("Голос выключен в режиме корта");
+      if (!("speechSynthesis" in window))
+        return toast("Браузер не умеет говорить — будут только сигналы");
+      say(
+        c.style === "numbers"
+          ? "Один. Шесть. Три."
+          : "Лево вперёд. Право назад. Право сбоку.",
+      );
+    });
+    on("#gGo", "click", () => {
+      gRead();
+      ghostStart();
+      render();
+    });
+    on("#gPause", "click", ghostPause);
+    on("#gSkip", "click", () => {
+      // пропустить текущую фазу (например, сократить отдых)
+      const r = S.ghostRun;
+      if (!r.running) ghostPause();
+      S.ghostRun.endsAt = Date.now();
+      ghostTick();
+    });
+    on("#gStop", "click", () => {
+      if (confirm("Остановить гостинг?")) ghostFinish(true);
+    });
+    on("[data-gv]", "click", (e) => ghostVerdict(e.currentTarget.dataset.gv));
     on("#tPlus", "click", () => changeScore(1));
     on("#tMinus", "click", () => changeScore(-1));
     on("#tVoice", "click", () => {
@@ -1367,6 +1791,15 @@
       S.timer.leftMs = last ? 0 : S.plan.blocks[S.timer.i].min * 60000;
     }
     if (S.timer.running) startTicker();
+    save();
+  }
+
+  // гостинг после перезагрузки продолжается с паузы — голосу нужен новый жест пользователя
+  if (S.ghostRun && S.ghostRun.running) {
+    const r = S.ghostRun;
+    r.leftMs = Math.max(0, r.endsAt - Date.now());
+    r.callLeftMs = Math.max(0, (r.nextCallAt || 0) - Date.now());
+    r.running = false;
     save();
   }
 

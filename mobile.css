@@ -274,3 +274,116 @@ a.btn {
 .btn.big {
   white-space: nowrap;
 }
+
+/* ===== Гостинг ===== */
+.gcourt {
+  width: 100%;
+  max-width: 260px;
+  display: block;
+  margin: 0 auto;
+}
+.gc-line {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2;
+}
+.gc-wall {
+  fill: var(--muted);
+  font-size: 10px;
+  text-anchor: middle;
+}
+.gc-t {
+  fill: var(--accent);
+}
+.gc-ray {
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-dasharray: 6 5;
+}
+.gpt circle {
+  fill: var(--panel2);
+  stroke: var(--line);
+  stroke-width: 2;
+  transition:
+    fill 0.12s,
+    r 0.12s;
+}
+.gpt text {
+  fill: var(--muted);
+  font-size: 16px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+.gpt.hot circle {
+  fill: var(--accent);
+  stroke: var(--accent);
+  r: 24px;
+}
+.gpt.hot text {
+  fill: #111;
+}
+.gwrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 14px;
+  align-items: center;
+}
+.gside {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+}
+.gbig {
+  font-size: clamp(30px, 9vw, 56px);
+  font-weight: 800;
+  color: var(--accent);
+  line-height: 1.1;
+  min-height: 1.1em;
+  white-space: nowrap;
+}
+.ph-rest .gbig {
+  color: var(--accent2);
+}
+.court-clock.gclock {
+  font-size: clamp(56px, 17vw, 130px);
+}
+.gpresets {
+  flex-wrap: wrap;
+}
+.gstats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.gstats > div {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 6px;
+  display: flex;
+  flex-direction: column;
+}
+.gstats b {
+  font-size: 34px;
+}
+.gstats span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.gverdict {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+@media (max-width: 520px) {
+  .gwrap {
+    grid-template-columns: 1fr;
+  }
+  .ghost-run .gcourt {
+    max-width: 210px;
+  }
+  .gverdict {
+    grid-template-columns: 1fr;
+  }
+}
