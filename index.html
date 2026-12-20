@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0e1116" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="apple-mobile-web-app-title" content="Squash" />
+    <title>SquashProgress — тренер по сквошу</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icon-192.png" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="mobile.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand"><span class="ball"></span>Squash<b>Progress</b></div>
+      <nav id="nav">
+        <a href="#dashboard" data-tab="dashboard">Главная</a>
+        <a href="#plan" data-tab="plan">Тренировка</a>
+        <a href="#log" data-tab="log">Дневник</a>
+        <a href="#skills" data-tab="skills">Навыки</a>
+        <a href="#drills" data-tab="drills">Упражнения</a>
+        <a href="#matches" data-tab="matches">Матчи</a>
+        <a href="#goals" data-tab="goals">Цели</a>
+        <a href="#guide" data-tab="guide">Принципы</a>
+        <a href="#data" data-tab="data">Данные</a>
+      </nav>
+    </header>
+
+    <main id="app"></main>
+
+    <dialog id="modal"><div id="modalBody"></div></dialog>
+    <div id="toast"></div>
+
+    <script src="data.js"></script>
+    <script src="drills.js"></script>
+    <script src="guide.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
