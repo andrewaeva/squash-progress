@@ -81,11 +81,37 @@
 
   const modal = (html, onMount) => {
     const dlg = $("#modal");
-    $("#modalBody").innerHTML = html;
+    // крестик идёт первым: на него падает фокус, и клавиатура телефона не выскакивает сама
+    $("#modalBody").innerHTML =
+      `<button class="dlg-x" data-close aria-label="Закрыть">✕</button>` + html;
     dlg.showModal();
     $$("[data-close]", dlg).forEach((b) => (b.onclick = () => dlg.close()));
+    numericKeyboards(dlg);
+    // поля со счётчиком: − значение +
+    $$("input[data-step]", dlg).forEach((inp) => {
+      const wrap = document.createElement("div");
+      wrap.className = "stepper";
+      inp.replaceWith(wrap);
+      const mk = (txt, d) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = txt;
+        b.onclick = () => {
+          inp.value = Math.max(0, (+inp.value || 0) + d);
+          inp.dispatchEvent(new Event("input"));
+        };
+        return b;
+      };
+      wrap.append(mk("−", -1), inp, mk("+", 1));
+    });
     onMount && onMount(dlg);
   };
+  // цифровая клавиатура на телефоне для числовых полей
+  const numericKeyboards = (root) =>
+    $$("input[type=number]", root).forEach(
+      (i) =>
+        (i.inputMode = i.step && i.step.includes(".") ? "decimal" : "numeric"),
+    );
 
   // ---------- derived metrics ----------
   const curRating = (id) => {
@@ -884,38 +910,44 @@
       .sort((a, b) => (a.deadline || "9").localeCompare(b.deadline || "9"))[0];
     const tip = D.TIPS[Math.floor(Date.now() / dayMs) % D.TIPS.length];
     const insights = matchInsights();
+    const hasS = S.sessions.length > 0;
     return `
-      <div class="page-head"><div><h1>Привет${S.profile.name ? ", " + esc(S.profile.name) : ""}!</h1><p class="muted">Практика · измерение · разбор матчей</p></div>
-      <a class="btn primary" href="#plan">Собрать тренировку</a></div>
-      ${rated < 4 ? `<div class="card hl"><h3>Начни с самооценки</h3><p class="muted">Оцени навыки по рубрике 1–5. Тогда генератор будет собирать тренировки под твои слабые места.</p><a class="btn primary" href="#skills">Оценить навыки</a></div><div class="mt"></div>` : ""}
+      <div class="page-head"><div><h1>Привет${S.profile.name ? ", " + esc(S.profile.name) : ""}!</h1><p class="muted">${wk.count ? `На этой неделе ${wk.count} из ${S.profile.weeklyTarget} тренировок` : "Практика · измерение · разбор матчей"}</p></div></div>
+      ${rated < 4 ? `<div class="card hl mb"><h3>Начни с самооценки</h3><p class="muted">Оцени навыки по рубрике 1–5 — тогда тренировки будут собираться под твои слабые места.</p><a class="btn primary" href="#skills">Оценить навыки</a></div>` : ""}
+      <div class="card today mb"><h3>Сегодня</h3>${weak ? `<p class="today-main">Слабое место — <b>${esc(weak.name)}</b>${curRating(weak.id) ? ` <span class="muted">· ${curRating(weak.id)}/5</span>` : ""}</p>${recDrill ? `<p class="muted small">Упражнение: <b style="color:var(--text)">${esc(recDrill.name)}</b>${recDrill.metric ? ` — ${esc(recDrill.metric.label.toLowerCase())}` : ""}</p>` : ""}` : ""}
+        <div class="row mt"><a class="btn primary" href="#plan">Собрать тренировку</a><a class="btn" href="#ghost">Гостинг</a><button class="btn ghost" id="dashLog">+ Записать</button></div>
+        <div class="tip mt small">${esc(tip)}</div></div>
       <div class="grid g4">
-        <div class="card stat"><div class="v">${wk.count}/${S.profile.weeklyTarget}</div><div class="l">тренировок на этой неделе</div><div class="bar mt"><i style="width:${Math.min(100, (wk.count / S.profile.weeklyTarget) * 100)}%"></i></div></div>
-        <div class="card stat"><div class="v">${streak}</div><div class="l">${plural(streak, "неделя", "недели", "недель")} подряд без пропусков</div></div>
-        <div class="card stat"><div class="v">${wk.min}</div><div class="l">минут за неделю · нагрузка ${wk.load} AU</div></div>
-        <div class="card stat"><div class="v">${last10.length ? Math.round((wins / last10.length) * 100) + "%" : "—"}</div><div class="l">побед в последних ${last10.length || 10} матчах</div></div>
+        <div class="card stat"><div class="v">${wk.count}/${S.profile.weeklyTarget}</div><div class="l">тренировок за неделю</div><div class="bar mt"><i style="width:${Math.min(100, (wk.count / S.profile.weeklyTarget) * 100)}%"></i></div></div>
+        <div class="card stat"><div class="v">${streak}</div><div class="l">${plural(streak, "неделя", "недели", "недель")} без пропусков</div></div>
+        <div class="card stat"><div class="v">${wk.min}</div><div class="l">минут за неделю</div></div>
+        <div class="card stat"><div class="v">${last10.length ? Math.round((wins / last10.length) * 100) + "%" : "—"}</div><div class="l">побед ${last10.length ? `в ${last10.length} ${plural(last10.length, "последнем матче", "последних матчах", "последних матчах")}` : "в матчах"}</div></div>
       </div>
-      <div class="grid g2 mt">
-        <div class="card ${ls.level === "warn" ? "warn" : ""}"><h3>Нагрузка ${ls.ratio ? `· индекс ${ls.ratio.toFixed(2)}` : ""}</h3><p class="${ls.level === "ok" ? "" : "muted"}">${esc(ls.text)}</p>${barChart(
-          weeklyLoads(8).map((w) => ({ v: w.load, l: fmt(w.week) })),
-          { h: 90 },
-        )}</div>
-        <div class="card"><h3>Рекомендация на сегодня</h3>${weak ? `<p>Слабое место: <b>${esc(weak.name)}</b>${curRating(weak.id) ? ` (уровень ${curRating(weak.id)}/5)` : ""}.</p>${recDrill ? `<p class="muted small">Попробуй: <b>${esc(recDrill.name)}</b> — ${esc(recDrill.metric?.label || "")}</p>` : ""}` : ""}
-          <div class="tip mt">${esc(tip)}</div></div>
-      </div>
-      <div class="grid g2 mt">
-        <div class="card"><h3>Выводы по матчам</h3>${
+      ${
+        hasS || insights.length
+          ? `<div class="grid g2 mt">
+        ${
+          hasS
+            ? `<div class="card ${ls.level === "warn" ? "warn" : ""}"><h3>Нагрузка ${ls.ratio ? `· индекс ${ls.ratio.toFixed(2)}` : ""}</h3><p class="${ls.level === "ok" ? "" : "muted"}">${esc(ls.text)}</p>${barChart(
+                weeklyLoads(8).map((w) => ({ v: w.load, l: fmt(w.week) })),
+                { h: 90 },
+              )}</div>`
+            : ""
+        }
+        ${
           insights.length
-            ? insights
+            ? `<div class="card"><h3>Выводы по матчам</h3>${insights
                 .slice(0, 3)
                 .map(
                   (x) =>
                     `<div class="list-item"><b>${esc(x.title)}</b><div class="muted small">${esc(x.text)}</div></div>`,
                 )
-                .join("")
-            : `<div class="empty small">Запиши хотя бы один матч с подсчётом ошибок и виннеров</div>`
-        }</div>
-        <div class="card"><h3>Ближайшая цель</h3>${goal ? goalRow(goal) : `<div class="empty small">Поставь цель-процесс, например: «3 соло-тренировки в неделю по 30 минут»</div><a class="btn" href="#goals">Добавить цель</a>`}</div>
-      </div>`;
+                .join("")}</div>`
+            : ""
+        }</div>`
+          : ""
+      }
+      ${goal ? `<div class="card mt"><h3>Ближайшая цель</h3>${goalRow(goal)}</div>` : `<a class="card mt linkcard" href="#goals"><span><b>Поставь цель</b><span class="muted small"> — например, «3 соло-тренировки в неделю»</span></span><span class="muted">→</span></a>`}`;
   };
 
   V.ghost = () => {
@@ -1106,9 +1138,9 @@
       <label>Самочувствие (1–5)<input name="feel" type="range" min="1" max="5" value="${s.feel}"></label>
       <label>Над чем работал</label><div class="chips-select" id="skChips">${D.SKILLS.map((k) => `<span class="chip ${s.skills.includes(k.id) ? "on" : ""}" data-id="${k.id}">${esc(k.name)}</span>`).join("")}</div>
       ${s.scores?.length ? `<p class="small mt">Результаты упражнений: ${s.scores.map((x) => `${esc(drillById(x.drill)?.name)} — <b>${x.v}</b>`).join("; ")}</p>` : ""}
-      <h3 class="mt">Рефлексия</h3>${D.REFLECT.session.map((q, i) => `<label>${esc(q)}<input name="r${i}" value="${esc(s.reflect?.[i] || "")}"></label>`).join("")}
+      <details class="fold mt" ${(s.reflect || []).some?.(Boolean) ? "open" : ""}><summary>Рефлексия <span class="muted">· по желанию</span></summary>${D.REFLECT.session.map((q, i) => `<label>${esc(q)}<input name="r${i}" value="${esc(s.reflect?.[i] || "")}"></label>`).join("")}</details>
       <label>Заметки<textarea name="notes">${esc(s.notes)}</textarea></label>
-      <div class="row"><button class="btn primary" id="sSave">Сохранить</button><button class="btn" data-close>Отмена</button></div>`,
+      <div class="row dlg-foot"><button class="btn primary" id="sSave">Сохранить</button><button class="btn" data-close>Отмена</button></div>`,
       (dlg) => {
         const r = $("[name=rpe]", dlg);
         r.oninput = () => {
@@ -1171,12 +1203,12 @@
     return `<div class="page-head"><div><h1>Навыки</h1><p class="muted">Оценка 1–5 по признакам. Раз в 4–6 недель.</p></div></div>
       <div class="grid g2"><div class="card" id="skRadar" style="display:grid;place-items:center">${radar(items)}</div>
       <div class="card"><h3>История оценок</h3><select id="skHist">${D.SKILLS.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select><div id="skHistChart" class="mt"></div></div></div>
-      <div class="card mt"><h2>Рубрика самооценки</h2><table class="rubric">${D.SKILLS.map(
+      <div class="card mt"><h2>Рубрика самооценки</h2><p class="small muted">Выбери уровень, который показываешь стабильно, — под цифрами появится его описание.</p><table class="rubric">${D.SKILLS.map(
         (
           s,
         ) => `<tr><td>${esc(s.name)}<div class="muted small" style="font-weight:400">${s.group || ""}</div></td><td>
         <div>${[1, 2, 3, 4, 5].map((n) => `<span class="lvl ${curRating(s.id) === n ? "on" : ""}" data-rate="${s.id}" data-v="${n}">${n}</span>`).join("")}</div>
-        <div class="small muted mt lvl-desc" id="lvlDesc-${s.id}">${curRating(s.id) ? esc(s.levels[curRating(s.id) - 1]) : "Наведи на цифру, чтобы увидеть описание; кликни, чтобы выбрать."}</div></td></tr>`,
+        <div class="small muted mt lvl-desc" id="lvlDesc-${s.id}">${curRating(s.id) ? esc(s.levels[curRating(s.id) - 1]) : ""}</div></td></tr>`,
       ).join("")}</table></div>
       <h2 class="mt" style="margin-top:24px">Технические чек-листы</h2><p class="muted small">Сними себя на телефон (сзади корта, по центру, выше стекла) и отметь пункты, которые выполняются стабильно.</p>
       ${D.TECH.map((t) => {
@@ -1267,6 +1299,9 @@
     const uePts = S.matches
       .filter((m) => m.ue != null && m.games?.length)
       .map((m) => ({ v: +(m.ue / m.games.length).toFixed(1), l: fmt(m.date) }));
+    if (!tot)
+      return `<div class="page-head"><div><h1>Матчи</h1><p class="muted">Виннеры, ошибки и где они случаются</p></div></div>
+      <div class="card empty-big"><h2>Матчей пока нет</h2><p class="muted">Перед игрой поставь 1–2 цели-процесса, после — запиши счёт, виннеры и невынужденные ошибки. Через пару матчей здесь появятся выводы: в какой зоне корта ты теряешь очки и что тренировать.</p><button class="btn primary" id="addMatch">+ Записать матч</button></div>`;
     return `<div class="page-head"><div><h1>Матчи</h1><p class="muted">Виннеры, ошибки и где они случаются</p></div><button class="btn primary" id="addMatch">+ Записать матч</button></div>
       <div class="grid g4"><div class="card stat"><div class="v">${tot}</div><div class="l">матчей</div></div><div class="card stat"><div class="v">${w}–${tot - w}</div><div class="l">победы–поражения</div></div>
       <div class="card stat"><div class="v">${uePts.length ? uePts[uePts.length - 1].v : "—"}</div><div class="l">невынужд. ошибок за гейм (последний)</div></div>
@@ -1333,13 +1368,14 @@
         .join("")}</select></label></div>
       <div id="oppPlan" class="tip small" style="${ot ? "" : "display:none"}">${ot ? esc(ot.plan) : ""}</div>
       <h3 class="mt">План (до матча)</h3><div class="grid g2"><label>Цель-процесс 1<input name="goal1" value="${esc(m.goal1)}" placeholder="${esc(pick(D.PROCESS_GOALS))}"></label><label>Цель-процесс 2<input name="goal2" value="${esc(m.goal2)}"></label></div>
-      <h3>Счёт по геймам (я – соперник)</h3><div class="row">${g.map((x, i) => `<span class="row" style="gap:2px"><input style="width:52px" type="number" name="g${i}a" value="${x[0] === 0 && x[1] === 0 ? "" : x[0]}">–<input style="width:52px" type="number" name="g${i}b" value="${x[0] === 0 && x[1] === 0 ? "" : x[1]}"></span>`).join("")}</div>
-      <h3 class="mt">Статистика (по памяти или по видео)</h3><div class="grid g4"><label>Мои виннеры<input type="number" name="winners" value="${m.winners}"></label><label>Невынужд. ошибки<input type="number" name="ue" value="${m.ue}"></label><label>Вынужд. ошибки<input type="number" name="forced" value="${m.forced}"></label><label>Мячей в тин<input type="number" name="tins" value="${m.tins}"></label></div>
-      <div class="grid g3"><label>Невынужд. из передней зоны<input type="number" name="ueFront" value="${m.ueFront}"></label><label>…из средней<input type="number" name="ueMid" value="${m.ueMid}"></label><label>…из задней<input type="number" name="ueBack" value="${m.ueBack}"></label></div>
-      <div class="grid g3"><label>Минут<input type="number" name="min" value="${m.min}"></label><label>RPE<input type="number" min="1" max="10" name="rpe" value="${m.rpe}"></label><label>Цели выполнены?<select name="goalHit"><option value="">—</option><option value="yes" ${m.goalHit === "yes" ? "selected" : ""}>Да</option><option value="part" ${m.goalHit === "part" ? "selected" : ""}>Частично</option><option value="no" ${m.goalHit === "no" ? "selected" : ""}>Нет</option></select></label></div>
+      <h3>Счёт по геймам · я – соперник</h3><div class="games">${g.map((x, i) => `<div class="game"><span>${i + 1}</span><input type="number" name="g${i}a" value="${x[0] === 0 && x[1] === 0 ? "" : x[0]}"><i>–</i><input type="number" name="g${i}b" value="${x[0] === 0 && x[1] === 0 ? "" : x[1]}"></div>`).join("")}</div>
+      <h3 class="mt">Статистика · по памяти или по видео</h3><div class="grid g4 tight"><label>Мои виннеры<input type="number" data-step name="winners" value="${m.winners}"></label><label>Невынужд. ошибки<input type="number" data-step name="ue" value="${m.ue}"></label><label>Вынужд. ошибки<input type="number" data-step name="forced" value="${m.forced}"></label><label>Мячей в тин<input type="number" data-step name="tins" value="${m.tins}"></label></div>
+      <p class="small muted">Где были невынужденные ошибки</p><div class="grid g3 tight3"><label>Перед<input type="number" data-step name="ueFront" value="${m.ueFront}"></label><label>Середина<input type="number" data-step name="ueMid" value="${m.ueMid}"></label><label>Зад<input type="number" data-step name="ueBack" value="${m.ueBack}"></label></div>
+      <div class="grid g3 tight"><label>Минут<input type="number" name="min" value="${m.min}"></label><label>RPE<input type="number" min="1" max="10" name="rpe" value="${m.rpe}"></label><label>Цели выполнены?<select name="goalHit"><option value="">—</option><option value="yes" ${m.goalHit === "yes" ? "selected" : ""}>Да</option><option value="part" ${m.goalHit === "part" ? "selected" : ""}>Частично</option><option value="no" ${m.goalHit === "no" ? "selected" : ""}>Нет</option></select></label></div>
+      <details class="fold" ${m.good || m.bad ? "open" : ""}><summary>Рефлексия <span class="muted">· по желанию</span></summary>
       <label>Что сработало<input name="good" value="${esc(m.good)}"></label><label>Что не сработало<input name="bad" value="${esc(m.bad)}"></label>
-      ${D.REFLECT.match.map((q, i) => `<label>${esc(q)}<input name="mr${i}" value="${esc(m.reflect?.[i] || "")}"></label>`).join("")}
-      <div class="row"><button class="btn primary" id="mSave">Сохранить</button><button class="btn" data-close>Отмена</button></div>`,
+      ${D.REFLECT.match.map((q, i) => `<label>${esc(q)}<input name="mr${i}" value="${esc(m.reflect?.[i] || "")}"></label>`).join("")}</details>
+      <div class="row dlg-foot"><button class="btn primary" id="mSave">Сохранить</button><button class="btn" data-close>Отмена</button></div>`,
       (dlg) => {
         $("[name=oppType]", dlg).onchange = (e) => {
           const o = D.OPP_TYPES[e.target.value];
@@ -1418,7 +1454,7 @@
       <label>Целевое число<input type="number" name="target" placeholder="напр. 12"></label><label>Единица<input name="unit" placeholder="тренировок"></label></div>
       <label>Дедлайн<input type="date" name="deadline" value="${addDays(today(), 42)}"></label>
       <label>План «если–то»<input name="ifthen" placeholder="Если вторник 19:00, то иду на корт на 30-минутное соло"></label>
-      <div class="row"><button class="btn primary" id="gSave">Сохранить</button><button class="btn" data-close>Отмена</button></div>`,
+      <div class="row dlg-foot"><button class="btn primary" id="gSave">Сохранить</button><button class="btn" data-close>Отмена</button></div>`,
       (dlg) => {
         $("#gSave", dlg).onclick = () => {
           const f = (n) => $(`[name=${n}]`, dlg).value;
@@ -1502,6 +1538,10 @@
         ? `<div class="subnav">${items.map(([t, l]) => `<a href="#${t}" class="${t === tab ? "on" : ""}">${l}</a>`).join("")}</div>`
         : "";
     $("#app").innerHTML = sub + V[tab]();
+    numericKeyboards($("#app"));
+    // новая страница открывается сверху; перерисовка той же страницы прокрутку не трогает
+    if (render.tab !== tab) window.scrollTo(0, 0);
+    render.tab = tab;
     $$("#nav a").forEach((a) => {
       const ag = a.dataset.group;
       a.classList.toggle("active", ag === g);
@@ -1627,7 +1667,7 @@
       render();
     });
     // log
-    on("#addSession", "click", () => openSessionForm());
+    on("#addSession, #dashLog", "click", () => openSessionForm());
     on("[data-edit-s]", "click", (e) =>
       openSessionForm(
         S.sessions.find((s) => s.id === e.currentTarget.dataset.editS),
@@ -1645,9 +1685,7 @@
     // skills
     const showLvl = (id, v) => {
       const s = D.SKILLS.find((x) => x.id === id);
-      $("#lvlDesc-" + id).textContent = v
-        ? `${v}: ${s.levels[v - 1]}`
-        : "Наведи на цифру, чтобы увидеть описание; кликни, чтобы выбрать.";
+      $("#lvlDesc-" + id).textContent = v ? `${v}: ${s.levels[v - 1]}` : "";
     };
     on("[data-rate]", "mouseenter", (e) =>
       showLvl(e.target.dataset.rate, +e.target.dataset.v),
@@ -1853,7 +1891,17 @@
     "serviceWorker" in navigator &&
     (location.protocol === "https:" || location.hostname === "localhost")
   ) {
+    const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register("sw.js").catch(() => {});
+    // новая версия скачалась в фоне — предлагаем перезагрузить (данные и таймер сохраняются)
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || $("#updBar")) return;
+      const bar = document.createElement("div");
+      bar.id = "updBar";
+      bar.innerHTML = `<span>Доступна новая версия</span><button class="btn sm primary">Обновить</button>`;
+      bar.querySelector("button").onclick = () => location.reload();
+      document.body.append(bar);
+    });
   }
 
   window.addEventListener("hashchange", render);

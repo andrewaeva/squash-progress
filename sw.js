@@ -1,6 +1,6 @@
 /* Офлайн-кэш: сайт открывается на корте без интернета.
    Стратегия: отдать из кэша сразу, параллельно обновить кэш из сети. При изменении файлов меняй VERSION. */
-const VERSION = "squash-v5";
+const VERSION = "squash-v6";
 const FILES = [
   "./",
   "index.html",
@@ -20,7 +20,10 @@ self.addEventListener("install", (e) => {
   e.waitUntil(
     caches
       .open(VERSION)
-      .then((c) => c.addAll(FILES))
+      // cache: "reload" — мимо HTTP-кэша браузера, иначе в новую версию попадут старые файлы
+      .then((c) =>
+        c.addAll(FILES.map((f) => new Request(f, { cache: "reload" }))),
+      )
       .then(() => self.skipWaiting()),
   );
 });
@@ -47,7 +50,7 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(
     caches.open(VERSION).then(async (cache) => {
       const cached = await cache.match(e.request, { ignoreSearch: true });
-      const network = fetch(e.request)
+      const network = fetch(e.request, { cache: "no-cache" })
         .then((res) => {
           if (res.ok) cache.put(e.request, res.clone());
           return res;
