@@ -20,24 +20,38 @@
         })[c],
     );
   const uid = () => Math.random().toString(36).slice(2, 10);
-  const today = () => new Date().toISOString().slice(0, 10);
+  // Даты — строки YYYY-MM-DD по МЕСТНОМУ времени. toISOString() давал UTC:
+  // в Москве после полуночи «сегодня» было вчера, а понедельник превращался в воскресенье.
+  const p2 = (n) => String(n).padStart(2, "0");
+  const ymd = (x) =>
+    `${x.getFullYear()}-${p2(x.getMonth() + 1)}-${p2(x.getDate())}`;
+  const parseD = (d) => new Date(d + "T00:00:00");
+  const today = () => ymd(new Date());
   const fmt = (d) =>
-    new Date(d + "T00:00:00").toLocaleDateString("ru-RU", {
-      day: "numeric",
-      month: "short",
-    });
+    d && !isNaN(parseD(d))
+      ? parseD(d).toLocaleDateString("ru-RU", {
+          day: "numeric",
+          month: "short",
+        })
+      : "—";
   const dayMs = 86400000;
   const monday = (d) => {
-    const x = new Date(d + "T00:00:00");
-    const wd = (x.getDay() + 6) % 7;
-    x.setDate(x.getDate() - wd);
-    return x.toISOString().slice(0, 10);
+    const x = parseD(d);
+    x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+    return ymd(x);
   };
   const addDays = (d, n) => {
-    const x = new Date(d + "T00:00:00");
+    const x = parseD(d);
     x.setDate(x.getDate() + n);
-    return x.toISOString().slice(0, 10);
+    return ymd(x);
   };
+  // разница в днях по календарю (без сдвига на летнее время)
+  const daysBetween = (a, b) =>
+    Math.round(
+      (Date.UTC(...b.split("-").map((v, i) => +v - (i === 1 ? 1 : 0))) -
+        Date.UTC(...a.split("-").map((v, i) => +v - (i === 1 ? 1 : 0)))) /
+        dayMs,
+    );
   const skillName = (id) =>
     (D.SKILLS.find((s) => s.id === id) || {}).name || id;
   const drillById = (id) => D.DRILLS.find((d) => d.id === id);
@@ -63,9 +77,24 @@
     tech: {},
     plan: null,
   });
+  // приводим данные (из хранилища или импорта) к ожидаемой форме, чтобы неполный файл ничего не ломал
+  const normalize = (raw) => {
+    const b = blank();
+    const o = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    const S2 = Object.assign(b, o);
+    S2.profile = Object.assign(blank().profile, o.profile || {});
+    if (!(S2.profile.weeklyTarget > 0)) S2.profile.weeklyTarget = 3;
+    if (![1, 2, 3].includes(S2.profile.level)) S2.profile.level = 1;
+    for (const k of ["sessions", "matches", "goals"])
+      if (!Array.isArray(S2[k])) S2[k] = [];
+    for (const k of ["ratings", "scores", "tech"])
+      if (!S2[k] || typeof S2[k] !== "object" || Array.isArray(S2[k]))
+        S2[k] = {};
+    return S2;
+  };
   let S;
   try {
-    S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || "{}"));
+    S = normalize(JSON.parse(localStorage.getItem(KEY) || "{}"));
   } catch {
     S = blank();
   }
@@ -182,8 +211,10 @@
   const matchResult = (m) => {
     let a = 0,
       b = 0;
-    (m.games || []).forEach(([x, y]) => (x > y ? a++ : b++));
-    return { a, b, win: a > b };
+    (m.games || []).forEach(([x, y]) => (x > y ? a++ : y > x ? b++ : 0));
+    // счёт не указан — ни победа, ни поражение
+    const known = a + b > 0;
+    return { a, b, known, win: known && a > b, loss: known && b > a };
   };
   const weakestSkills = (n = 2, pool = D.SKILLS) => {
     const rated = pool.map((s) => ({ s, v: curRating(s.id) || 0 }));
@@ -427,11 +458,19 @@
     push("cool", "Заминка и рефлексия", cool, {
       desc: "Лёгкая ходьба, растяжка икр, бёдер, ягодиц, предплечья. Ответь на вопросы рефлексии в конце.",
     });
+    // навык без упражнений в этом формате — честно предупреждаем, а не подменяем молча
+    const noDrills = focusSkills.filter(
+      (sk) => !drillsFor(sk.id, mode === "solo" ? "solo" : "pair").length,
+    );
     return {
       id: uid(),
       created: today(),
       minutes,
       mode,
+      focusSel: focus,
+      note: noDrills.length
+        ? `Для навыка «${noDrills.map((x) => x.name).join("», «")}» нет ${mode === "solo" ? "соло-упражнений — его тренируют с партнёром" : "упражнений в паре"}. В плане — общие упражнения.`
+        : "",
       focus: focusSkills.map((s) => s.id),
       blocks,
       cue: pick(D.CUES || ["Фокус на мишени, а не на руке"]),
@@ -769,6 +808,13 @@
     clearInterval(ghostH);
     keepAwake(false);
     r.running = false;
+    // остановили до первой команды — записывать нечего
+    if (early && !r.calls) {
+      S.ghostRun = null;
+      save();
+      toast("Гостинг отменён");
+      return render();
+    }
     r.early = early;
     r.phase = "done";
     if (!early) {
@@ -897,7 +943,7 @@
     const wk = weeklyLoads(1)[0];
     const ls = loadStatus();
     const streak = weekStreak();
-    const last10 = S.matches.slice(-10);
+    const last10 = S.matches.filter((m) => matchResult(m).known).slice(-10);
     const wins = last10.filter((m) => matchResult(m).win).length;
     const weak = weakestSkills(
       1,
@@ -914,7 +960,7 @@
     return `
       <div class="page-head"><div><h1>Привет${S.profile.name ? ", " + esc(S.profile.name) : ""}!</h1><p class="muted">${wk.count ? `На этой неделе ${wk.count} из ${S.profile.weeklyTarget} тренировок` : "Практика · измерение · разбор матчей"}</p></div></div>
       ${rated < 4 ? `<div class="card hl mb"><h3>Начни с самооценки</h3><p class="muted">Оцени навыки по рубрике 1–5 — тогда тренировки будут собираться под твои слабые места.</p><a class="btn primary" href="#skills">Оценить навыки</a></div>` : ""}
-      <div class="card today mb"><h3>Сегодня</h3>${weak ? `<p class="today-main">Слабое место — <b>${esc(weak.name)}</b>${curRating(weak.id) ? ` <span class="muted">· ${curRating(weak.id)}/5</span>` : ""}</p>${recDrill ? `<p class="muted small">Упражнение: <b style="color:var(--text)">${esc(recDrill.name)}</b>${recDrill.metric ? ` — ${esc(recDrill.metric.label.toLowerCase())}` : ""}</p>` : ""}` : ""}
+      <div class="card today mb"><h3>Сегодня</h3>${weak ? `<p class="today-main">${curRating(weak.id) ? "Слабое место" : "Начни с навыка"} — <b>${esc(weak.name)}</b>${curRating(weak.id) ? ` <span class="muted">· ${curRating(weak.id)}/5</span>` : ""}</p>${recDrill ? `<p class="muted small">Упражнение: <b style="color:var(--text)">${esc(recDrill.name)}</b>${recDrill.metric ? ` — ${esc(recDrill.metric.label.toLowerCase())}` : ""}</p>` : ""}` : ""}
         <div class="row mt"><a class="btn primary" href="#plan">Собрать тренировку</a><a class="btn" href="#ghost">Гостинг</a><button class="btn ghost" id="dashLog">+ Записать</button></div>
         <div class="tip mt small">${esc(tip)}</div></div>
       <div class="grid g4">
@@ -1007,13 +1053,16 @@
         <label>Фокус<select id="pFocus"><option value="auto">Авто: 2 самых слабых навыка</option>${D.SKILLS.filter(
           (s) => s.trainable !== false,
         )
-          .map((s) => `<option value="${s.id}">${esc(s.name)}</option>`)
+          .map(
+            (s) =>
+              `<option value="${s.id}" ${p?.focusSel === s.id ? "selected" : ""}>${esc(s.name)}</option>`,
+          )
           .join("")}</select></label>
         <label>&nbsp;<button class="btn primary" id="pGen" style="width:100%">Сгенерировать</button></label>
       </div></div>
       ${
         p
-          ? `<div class="card mt"><div class="spread planhead"><div><h2>План на ${p.minutes} мин · ${p.mode === "solo" ? "соло" : "в паре"}</h2><p class="muted small">Фокус: ${p.focus.map(skillName).join(", ")} · Подсказка-внимание: «${esc(p.cue)}»</p></div>
+          ? `<div class="card mt"><div class="spread planhead"><div><h2>План на ${p.minutes} мин · ${p.mode === "solo" ? "соло" : "в паре"}</h2><p class="muted small">Фокус: ${p.focus.map(skillName).join(", ")} · Подсказка-внимание: «${esc(p.cue)}»</p>${p.note ? `<p class="small" style="color:var(--accent)">${esc(p.note)}</p>` : ""}</div>
         <div class="row"><button class="btn" id="pRegen">Другой вариант</button><button class="btn green" id="pStart">▶ Начать</button></div></div>
         <div class="mt">${p.blocks.map(blockRow).join("")}</div></div>`
           : `<div class="empty">Выбери параметры и нажми «Сгенерировать»</div>`
@@ -1138,7 +1187,7 @@
       <label>Самочувствие (1–5)<input name="feel" type="range" min="1" max="5" value="${s.feel}"></label>
       <label>Над чем работал</label><div class="chips-select" id="skChips">${D.SKILLS.map((k) => `<span class="chip ${s.skills.includes(k.id) ? "on" : ""}" data-id="${k.id}">${esc(k.name)}</span>`).join("")}</div>
       ${s.scores?.length ? `<p class="small mt">Результаты упражнений: ${s.scores.map((x) => `${esc(drillById(x.drill)?.name)} — <b>${x.v}</b>`).join("; ")}</p>` : ""}
-      <details class="fold mt" ${(s.reflect || []).some?.(Boolean) ? "open" : ""}><summary>Рефлексия <span class="muted">· по желанию</span></summary>${D.REFLECT.session.map((q, i) => `<label>${esc(q)}<input name="r${i}" value="${esc(s.reflect?.[i] || "")}"></label>`).join("")}</details>
+      <details class="fold mt" ${(Array.isArray(s.reflect) ? s.reflect : []).some(Boolean) ? "open" : ""}><summary>Рефлексия <span class="muted">· по желанию</span></summary>${D.REFLECT.session.map((q, i) => `<label>${esc(q)}<input name="r${i}" value="${esc(s.reflect?.[i] || "")}"></label>`).join("")}</details>
       <label>Заметки<textarea name="notes">${esc(s.notes)}</textarea></label>
       <div class="row dlg-foot"><button class="btn primary" id="sSave">Сохранить</button><button class="btn" data-close>Отмена</button></div>`,
       (dlg) => {
@@ -1152,6 +1201,9 @@
         );
         $("#sSave", dlg).onclick = () => {
           const f = (n) => $(`[name=${n}]`, dlg).value;
+          if (!f("date")) return toast("Укажи дату");
+          if (!(+f("min") > 0))
+            return toast("Укажи, сколько минут длилась тренировка");
           const rec = {
             ...s,
             id: s.id || uid(),
@@ -1195,7 +1247,7 @@
       <div class="card"><h3>Минуты на корте по неделям</h3>${barChart(w.map((x) => ({ v: x.min, l: fmt(x.week), color: "var(--accent2)" })))}</div></div>`
           : ""
       }
-      <div class="card">${list.length ? `<table><tr><th>Дата</th><th>Тип</th><th>Мин</th><th>RPE</th><th>Фокус</th><th>Заметки</th><th></th></tr>${list.map((s) => `<tr><td>${fmt(s.date)}</td><td>${esc(D.SESSION_TYPES[s.type])}</td><td>${s.min}</td><td>${s.rpe}</td><td>${s.skills.map((k) => `<span class="chip">${esc(skillName(k))}</span>`).join("")}</td><td class="small muted">${esc([...(s.reflect || []).filter(Boolean), s.notes].filter(Boolean).join(" · ").slice(0, 140))}</td><td class="row"><button class="btn sm ghost" data-edit-s="${s.id}">✎</button><button class="btn sm ghost danger" data-del-s="${s.id}">✕</button></td></tr>`).join("")}</table>` : `<div class="empty">Пока пусто. Запиши первую тренировку.</div>`}</div>`;
+      <div class="card">${list.length ? `<table><tr><th>Дата</th><th>Тип</th><th>Мин</th><th>RPE</th><th>Фокус</th><th>Заметки</th><th></th></tr>${list.map((s) => `<tr><td>${fmt(s.date)}</td><td>${esc(D.SESSION_TYPES[s.type])}</td><td>${s.min}</td><td>${s.rpe}</td><td>${s.skills.map((k) => `<span class="chip">${esc(skillName(k))}</span>`).join("")}</td><td class="small muted">${esc([...(Array.isArray(s.reflect) ? s.reflect : []).filter(Boolean), s.notes].filter(Boolean).join(" · ").slice(0, 140))}</td><td class="row"><button class="btn sm ghost" data-edit-s="${s.id}">✎</button><button class="btn sm ghost danger" data-del-s="${s.id}">✕</button></td></tr>`).join("")}</table>` : `<div class="empty">Пока пусто. Запиши первую тренировку.</div>`}</div>`;
   };
 
   V.skills = () => {
@@ -1223,6 +1275,17 @@
   V.drills = () => {
     const f =
       V.drills.f || (V.drills.f = { skill: "", mode: "", type: "", q: "" });
+    return `<div class="page-head"><div><h1>Упражнения</h1><p class="muted">${D.DRILLS.length} упражнений с нормами. Дважды выполнил норму — усложняй.</p></div></div>
+      <div class="card"><div class="grid g4">
+        <label>Поиск<input id="fQ" value="${esc(f.q)}" placeholder="драйв, боаст, гостинг…"></label>
+        <label>Навык<select id="fSkill"><option value="">все</option>${D.SKILLS.map((s) => `<option value="${s.id}" ${f.skill === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
+        <label>Формат<select id="fMode"><option value="">все</option><option value="solo" ${f.mode === "solo" ? "selected" : ""}>соло</option><option value="pair" ${f.mode === "pair" ? "selected" : ""}>в паре</option></select></label>
+        <label>Тип<select id="fType"><option value="">все</option>${["power", "control", "touch", "move", "game", "pressure"].map((t) => `<option value="${t}" ${f.type === t ? "selected" : ""}>${typeName(t)}</option>`).join("")}</select></label>
+      </div></div>
+      <div class="grid g2 mt" id="drillList">${drillListHtml()}</div>`;
+  };
+  const drillListHtml = () => {
+    const f = V.drills.f;
     const list = D.DRILLS.filter(
       (d) =>
         (!f.skill || d.skills.includes(f.skill)) &&
@@ -1231,14 +1294,10 @@
         (!f.q ||
           (d.name + d.en + d.desc).toLowerCase().includes(f.q.toLowerCase())),
     );
-    return `<div class="page-head"><div><h1>Упражнения</h1><p class="muted">${D.DRILLS.length} упражнений с нормами. Дважды выполнил норму — усложняй.</p></div></div>
-      <div class="card"><div class="grid g4">
-        <label>Поиск<input id="fQ" value="${esc(f.q)}" placeholder="драйв, бласт…"></label>
-        <label>Навык<select id="fSkill"><option value="">все</option>${D.SKILLS.map((s) => `<option value="${s.id}" ${f.skill === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
-        <label>Формат<select id="fMode"><option value="">все</option><option value="solo" ${f.mode === "solo" ? "selected" : ""}>соло</option><option value="pair" ${f.mode === "pair" ? "selected" : ""}>в паре</option></select></label>
-        <label>Тип<select id="fType"><option value="">все</option>${["power", "control", "touch", "move", "game", "pressure"].map((t) => `<option value="${t}" ${f.type === t ? "selected" : ""}>${typeName(t)}</option>`).join("")}</select></label>
-      </div></div>
-      <div class="grid g2 mt">${list.map(drillCard).join("") || `<div class="empty">Ничего не найдено</div>`}</div>`;
+    return (
+      list.map(drillCard).join("") ||
+      `<div class="empty">Ничего не найдено</div>`
+    );
   };
   const drillCard = (d) => {
     const best = bestScore(d.id),
@@ -1295,6 +1354,7 @@
     const ms = [...S.matches].reverse();
     const tot = S.matches.length;
     const w = S.matches.filter((m) => matchResult(m).win).length;
+    const l = S.matches.filter((m) => matchResult(m).loss).length;
     const ins = matchInsights();
     const uePts = S.matches
       .filter((m) => m.ue != null && m.games?.length)
@@ -1303,7 +1363,7 @@
       return `<div class="page-head"><div><h1>Матчи</h1><p class="muted">Виннеры, ошибки и где они случаются</p></div></div>
       <div class="card empty-big"><h2>Матчей пока нет</h2><p class="muted">Перед игрой поставь 1–2 цели-процесса, после — запиши счёт, виннеры и невынужденные ошибки. Через пару матчей здесь появятся выводы: в какой зоне корта ты теряешь очки и что тренировать.</p><button class="btn primary" id="addMatch">+ Записать матч</button></div>`;
     return `<div class="page-head"><div><h1>Матчи</h1><p class="muted">Виннеры, ошибки и где они случаются</p></div><button class="btn primary" id="addMatch">+ Записать матч</button></div>
-      <div class="grid g4"><div class="card stat"><div class="v">${tot}</div><div class="l">матчей</div></div><div class="card stat"><div class="v">${w}–${tot - w}</div><div class="l">победы–поражения</div></div>
+      <div class="grid g4"><div class="card stat"><div class="v">${tot}</div><div class="l">матчей</div></div><div class="card stat"><div class="v">${w}–${l}</div><div class="l">победы–поражения</div></div>
       <div class="card stat"><div class="v">${uePts.length ? uePts[uePts.length - 1].v : "—"}</div><div class="l">невынужд. ошибок за гейм (последний)</div></div>
       <div class="card stat"><div class="v">${S.matches.filter((m) => m.goal1).length ? Math.round((S.matches.filter((m) => m.goalHit === "yes").length / S.matches.filter((m) => m.goal1).length) * 100) + "%" : "—"}</div><div class="l">матчей с выполненной целью-процессом</div></div></div>
       <div class="grid g2 mt"><div class="card"><h3>Невынужденные ошибки за гейм</h3>${lineChart(uePts, { h: 110, min: 0 })}</div>
@@ -1313,7 +1373,7 @@
           ? ms
               .map((m) => {
                 const r = matchResult(m);
-                return `<div class="list-item"><div class="spread"><div><b>${fmt(m.date)} · ${esc(m.opp || "Соперник")}</b> ${m.oppType ? `<span class="chip">${esc(D.OPP_TYPES[m.oppType]?.name || "")}</span>` : ""} <span class="chip ${r.win ? "green" : "red"}">${r.win ? "Победа" : "Поражение"} ${r.a}:${r.b}</span>
+                return `<div class="list-item"><div class="spread"><div><b>${fmt(m.date)} · ${esc(m.opp || "Соперник")}</b> ${m.oppType ? `<span class="chip">${esc(D.OPP_TYPES[m.oppType]?.name || "")}</span>` : ""} ${r.known ? `<span class="chip ${r.win ? "green" : r.loss ? "red" : ""}">${r.win ? "Победа" : r.loss ? "Поражение" : "Ничья"} ${r.a}:${r.b}</span>` : `<span class="chip">счёт не указан</span>`}
         <span class="muted small">${(m.games || []).map((g) => g.join("–")).join(", ")}</span></div><div class="row"><button class="btn sm ghost" data-edit-m="${m.id}">✎</button><button class="btn sm ghost danger" data-del-m="${m.id}">✕</button></div></div>
         <div class="small muted">${m.winners != null ? `Виннеры ${m.winners} · Невынужд. ${m.ue} (перед ${m.ueFront || 0} / сред ${m.ueMid || 0} / зад ${m.ueBack || 0}) · Тин ${m.tins || 0}` : ""}${m.goal1 ? ` · Цель: «${esc(m.goal1)}» — ${m.goalHit === "yes" ? "✅" : m.goalHit === "part" ? "🟡" : "❌"}` : ""}</div>
         ${m.good || m.bad ? `<div class="small">${m.good ? "👍 " + esc(m.good) : ""} ${m.bad ? " 👎 " + esc(m.bad) : ""}</div>` : ""}</div>`;
@@ -1385,6 +1445,7 @@
         };
         $("#mSave", dlg).onclick = () => {
           const f = (n) => $(`[name=${n}]`, dlg).value;
+          if (!f("date")) return toast("Укажи дату");
           const num = (n) => (f(n) === "" ? null : +f(n));
           const games = [];
           for (let i = 0; i < 5; i++) {
@@ -1434,9 +1495,7 @@
       : g.done
         ? 100
         : 0;
-    const daysLeft = g.deadline
-      ? Math.ceil((new Date(g.deadline) - new Date(today())) / dayMs)
-      : null;
+    const daysLeft = g.deadline ? daysBetween(today(), g.deadline) : null;
     return `<div class="list-item"><div class="spread"><div><b>${esc(g.title)}</b> <span class="chip ${g.kind === "process" ? "green" : g.kind === "outcome" ? "red" : "blue"}">${{ process: "процесс", performance: "результат", outcome: "итог" }[g.kind] || ""}</span></div>
       <div class="row">${g.target ? `<button class="btn sm" data-gplus="${g.id}">+1</button>` : ""}<button class="btn sm ${g.done ? "green" : ""}" data-gdone="${g.id}">${g.done ? "✓ Выполнена" : "Готово"}</button><button class="btn sm ghost danger" data-gdel="${g.id}">✕</button></div></div>
       ${g.target ? `<div class="bar mt"><i style="width:${pct}%"></i></div><div class="small muted">${g.current || 0} / ${g.target} ${esc(g.unit || "")}</div>` : ""}
@@ -1458,7 +1517,7 @@
       (dlg) => {
         $("#gSave", dlg).onclick = () => {
           const f = (n) => $(`[name=${n}]`, dlg).value;
-          if (!f("title")) return;
+          if (!f("title").trim()) return toast("Сформулируй цель");
           S.goals.push({
             id: uid(),
             title: f("title"),
@@ -1537,7 +1596,14 @@
       items.length > 1
         ? `<div class="subnav">${items.map(([t, l]) => `<a href="#${t}" class="${t === tab ? "on" : ""}">${l}</a>`).join("")}</div>`
         : "";
-    $("#app").innerHTML = sub + V[tab]();
+    // ушли с экрана корта (например, жестом «назад») — тренировка не должна идти невидимо
+    const live =
+      S.plan?.running && tab !== "plan"
+        ? `<a class="livebar" href="#plan"><span><b>${S.timer?.running ? "Идёт тренировка" : "Тренировка на паузе"}</b> · ${esc(S.timer ? curBlock()?.title || "" : "")}</span><span>Вернуться →</span></a>`
+        : S.ghostRun && tab !== "ghost"
+          ? `<a class="livebar" href="#ghost"><span><b>${S.ghostRun.running ? "Идёт гостинг" : S.ghostRun.phase === "done" ? "Гостинг завершён" : "Гостинг на паузе"}</b></span><span>Вернуться →</span></a>`
+          : "";
+    $("#app").innerHTML = live + sub + V[tab]();
     numericKeyboards($("#app"));
     // новая страница открывается сверху; перерисовка той же страницы прокрутку не трогает
     if (render.tab !== tab) window.scrollTo(0, 0);
@@ -1555,10 +1621,14 @@
       $$(sel).forEach((el) => el.addEventListener(ev, fn));
     // plan
     on("#pGen, #pRegen", "click", () => {
+      const raw = +($("#pMin")?.value || S.plan?.minutes || 45);
+      const minutes = Math.min(120, Math.max(20, Math.round(raw) || 45));
+      if (minutes !== raw)
+        toast(`Длительность: от 20 до 120 минут — взял ${minutes}`);
       S.plan = generatePlan({
-        minutes: +($("#pMin")?.value || S.plan?.minutes || 45),
+        minutes,
         mode: $("#pMode")?.value || S.plan.mode,
-        focus: $("#pFocus")?.value || "auto",
+        focus: $("#pFocus")?.value || S.plan?.focusSel || "auto",
       });
       save();
       render();
@@ -1733,13 +1803,12 @@
     // drills
     const fl = V.drills.f;
     if (tab === "drills") {
+      // обновляем только список: поле поиска не пересоздаётся и клавиатура не закрывается
       $("#fQ").oninput = (e) => {
         fl.q = e.target.value;
-        const pos = e.target.selectionStart;
-        render();
-        const q = $("#fQ");
-        q.focus();
-        q.setSelectionRange(pos, pos);
+        $("#drillList").innerHTML = drillListHtml();
+        numericKeyboards($("#drillList"));
+        bindScores();
       };
       ["Skill", "Mode", "Type"].forEach(
         (k) =>
@@ -1749,7 +1818,8 @@
           }),
       );
     }
-    on("[data-score]", "click", (e) => {
+    const bindScores = () => on("[data-score]", "click", onScore);
+    function onScore(e) {
       const id = e.currentTarget.dataset.score;
       const v = $("#sc-" + id).value;
       if (v === "") return;
@@ -1762,7 +1832,8 @@
           : "Результат записан",
       );
       render();
-    });
+    }
+    bindScores();
     // matches
     on("#addMatch", "click", () => openMatchForm());
     on("[data-edit-m]", "click", (e) =>
@@ -1807,6 +1878,7 @@
       render();
     });
     on("[data-gdel]", "click", (e) => {
+      if (!confirm("Удалить цель?")) return;
       S.goals = S.goals.filter((x) => x.id !== e.currentTarget.dataset.gdel);
       save();
       render();
@@ -1830,15 +1902,25 @@
     on("#imp", "change", (e) => {
       const file = e.target.files[0];
       if (!file) return;
+      e.target.value = ""; // чтобы тот же файл можно было выбрать ещё раз
       file.text().then((t) => {
+        let data;
         try {
-          S = Object.assign(blank(), JSON.parse(t));
-          save();
-          toast("Импортировано");
-          render();
+          data = JSON.parse(t);
         } catch {
-          alert("Не удалось прочитать файл");
+          return alert("Не удалось прочитать файл: это не JSON");
         }
+        if (
+          !data ||
+          typeof data !== "object" ||
+          !("sessions" in data || "profile" in data)
+        )
+          return alert("Это не резервная копия SquashProgress");
+        if (!confirm("Импорт заменит все текущие данные. Продолжить?")) return;
+        S = normalize(data);
+        save();
+        toast("Импортировано");
+        render();
       });
     });
     on("#installBtn", "click", async () => {
