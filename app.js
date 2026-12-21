@@ -211,7 +211,7 @@
     return `<svg viewBox="0 0 ${w} ${h + 22}" width="100%" preserveAspectRatio="none">${data
       .map((d, i) => {
         const bh = (d[key] / max) * h;
-        return `<rect x="${i * bw + 3}" y="${h - bh}" width="${bw - 6}" height="${bh}" rx="3" fill="${d.color || color}" opacity="${d[key] ? 1 : 0.25}"><title>${esc(d[label])}: ${fmtV(d[key])}</title></rect><text x="${i * bw + bw / 2}" y="${h + 15}" text-anchor="middle">${esc(d[label])}</text>`;
+        return `<rect x="${i * bw + 3}" y="${h - bh}" width="${bw - 6}" height="${bh}" rx="3" fill="${d.color || color}" opacity="${d[key] ? 1 : 0.25}"><title>${esc(d[label])}: ${fmtV(d[key])}</title></rect>${data.length <= 8 || (data.length - 1 - i) % 2 === 0 ? `<text x="${i * bw + bw / 2}" y="${h + 15}" text-anchor="middle">${esc(d[label])}</text>` : ""}`;
       })
       .join("")}</svg>`;
   };
@@ -885,7 +885,7 @@
     const tip = D.TIPS[Math.floor(Date.now() / dayMs) % D.TIPS.length];
     const insights = matchInsights();
     return `
-      <div class="page-head"><div><h1>Привет${S.profile.name ? ", " + esc(S.profile.name) : ""}!</h1><p class="muted">Прогресс = осознанная практика + измерение + разбор матчей.</p></div>
+      <div class="page-head"><div><h1>Привет${S.profile.name ? ", " + esc(S.profile.name) : ""}!</h1><p class="muted">Практика · измерение · разбор матчей</p></div>
       <a class="btn primary" href="#plan">Собрать тренировку</a></div>
       ${rated < 4 ? `<div class="card hl"><h3>Начни с самооценки</h3><p class="muted">Оцени навыки по рубрике 1–5. Тогда генератор будет собирать тренировки под твои слабые места.</p><a class="btn primary" href="#skills">Оценить навыки</a></div><div class="mt"></div>` : ""}
       <div class="grid g4">
@@ -900,7 +900,7 @@
           { h: 90 },
         )}</div>
         <div class="card"><h3>Рекомендация на сегодня</h3>${weak ? `<p>Слабое место: <b>${esc(weak.name)}</b>${curRating(weak.id) ? ` (уровень ${curRating(weak.id)}/5)` : ""}.</p>${recDrill ? `<p class="muted small">Попробуй: <b>${esc(recDrill.name)}</b> — ${esc(recDrill.metric?.label || "")}</p>` : ""}` : ""}
-          <div class="tip mt">💡 ${esc(tip)}</div></div>
+          <div class="tip mt">${esc(tip)}</div></div>
       </div>
       <div class="grid g2 mt">
         <div class="card"><h3>Выводы по матчам</h3>${
@@ -925,29 +925,29 @@
     const vName = { hard: "не успевал", ok: "в самый раз", easy: "легко" };
     const tot = ghostTotalSec(c);
     return `
-      <div class="page-head"><div><h1>Гостинг с голосом</h1><p class="muted">Телефон называет случайный угол — беги от T, имитируй удар и возвращайся на T до следующей команды. Случайный порядок ближе к игре, чем заученная схема: ты учишься читать и реагировать. Положи телефон у передней стены экраном к себе.</p></div></div>
+      <div class="page-head"><div><h1>Гостинг</h1><p class="muted">Голос называет угол — беги от T и возвращайся до следующей команды</p></div></div>
       <div class="card">
         <div class="row gpresets">${Object.entries(GHOST_PRESETS)
           .map(
             ([k, p]) =>
-              `<button class="btn sm" data-gpreset="${k}">${p.label}: ${p.sets}×${p.work} с / ${p.rest} с, команда каждые ${p.interval} с</button>`,
+              `<button class="btn sm ${p.sets === c.sets && p.work === c.work && p.rest === c.rest && p.interval === c.interval ? "primary" : ""}" data-gpreset="${k}">${p.label}</button>`,
           )
           .join("")}</div>
-        <div class="grid g3 mt">
+        <div class="grid g3 tight mt">
           <label>Подходов<input id="gSets" type="number" min="1" max="20" value="${c.sets}"></label>
           <label>Работа, с<input id="gWork" type="number" min="10" max="180" step="5" value="${c.work}"></label>
           <label>Отдых, с<input id="gRest" type="number" min="5" max="180" step="5" value="${c.rest}"></label>
           <label>Команда каждые, с<input id="gInt" type="number" min="1.5" max="8" step="0.1" value="${c.interval}"></label>
-          <label>Точки<select id="gPts"><option value="6">6: углы + боковые</option><option value="4" ${c.points === 4 ? "selected" : ""}>4: только углы</option></select></label>
-          <label>Команды<select id="gStyle"><option value="words">Словами: «лево вперёд»</option><option value="numbers" ${c.style === "numbers" ? "selected" : ""}>Номерами: «три»</option></select></label>
+          <label>Точки<select id="gPts"><option value="6">6 точек</option><option value="4" ${c.points === 4 ? "selected" : ""}>4 угла</option></select></label>
+          <label>Команды<select id="gStyle"><option value="words">Словами</option><option value="numbers" ${c.style === "numbers" ? "selected" : ""}>Номерами</option></select></label>
         </div>
-        <div class="spread mt"><span class="muted small" id="gTotal">Всего ≈ ${Math.round(tot / 60)} мин · около ${Math.floor(c.work / c.interval) * c.sets} команд</span>
-          <div class="row"><button class="btn" id="gTest">🔈 Проверить голос</button><button class="btn green" id="gGo">▶ Начать</button></div></div>
+        <div class="spread gfoot mt"><span class="muted small" id="gTotal">Всего ≈ ${Math.round(tot / 60)} мин · около ${Math.floor(c.work / c.interval) * c.sets} команд</span>
+          <div class="row"><button class="btn" id="gTest">Тест голоса</button><button class="btn green" id="gGo">▶ Начать</button></div></div>
       </div>
       <div class="grid g2 mt">
         <div class="card"><h3>Схема точек</h3>${ghostCourtSvg(c, null)}<p class="muted small">1–2 — передние углы, 3–4 — боковые у линии подачи (воллеи), 5–6 — задние углы. Лево и право — когда смотришь на переднюю стену.</p></div>
         <div class="card"><h3>Как прогрессировать</h3>
-          <ul class="small"><li>Качество важнее скорости: сплит-степ на T перед каждой командой, выпад правильной ногой, полный замах-имитация.</li>
+          <ul class="small"><li>Положи телефон у передней стены экраном к себе.</li><li>Качество важнее скорости: сплит-степ на T перед каждой командой, выпад правильной ногой, полный замах-имитация.</li>
           <li>После тренировки отметь, успевал ли. «Не успевал» — команды станут реже, «Легко» — чаще. Так нагрузка держится на грани возможностей (Challenge Point).</li>
           <li>Отдых 1:1 развивает выносливость, короткий (1:2 и меньше) — работу под усталостью, как в длинном розыгрыше.</li>
           <li>1–2 раза в неделю достаточно, не в день перед матчем.</li></ul>
@@ -968,7 +968,7 @@
     if (S.plan && S.plan.running) return timerView();
     const p = S.plan;
     return `
-      <div class="page-head"><div><h1>Тренировка</h1><p class="muted">Генератор собирает план под самые слабые навыки: соло — чередуя контроль и силу, гостинг в конце; пара — упражнения → игра с условием → игра под давлением.</p></div></div>
+      <div class="page-head"><div><h1>Тренировка</h1><p class="muted">План под твои слабые навыки</p></div></div>
       <div class="card"><div class="grid g4">
         <label>Длительность, мин<input id="pMin" type="number" min="20" max="120" step="5" value="${p?.minutes || 45}"></label>
         <label>Формат<select id="pMode"><option value="solo">Соло</option><option value="pair" ${p?.mode === "pair" ? "selected" : ""}>С партнёром</option></select></label>
@@ -981,8 +981,8 @@
       </div></div>
       ${
         p
-          ? `<div class="card mt"><div class="spread"><div><h2>План на ${p.minutes} мин · ${p.mode === "solo" ? "соло" : "в паре"}</h2><p class="muted small">Фокус: ${p.focus.map(skillName).join(", ")} · Подсказка-внимание: «${esc(p.cue)}»</p></div>
-        <div class="row"><button class="btn" id="pRegen">↻ Другой вариант</button><button class="btn green" id="pStart">▶ Начать с таймером</button></div></div>
+          ? `<div class="card mt"><div class="spread planhead"><div><h2>План на ${p.minutes} мин · ${p.mode === "solo" ? "соло" : "в паре"}</h2><p class="muted small">Фокус: ${p.focus.map(skillName).join(", ")} · Подсказка-внимание: «${esc(p.cue)}»</p></div>
+        <div class="row"><button class="btn" id="pRegen">Другой вариант</button><button class="btn green" id="pStart">▶ Начать</button></div></div>
         <div class="mt">${p.blocks.map(blockRow).join("")}</div></div>`
           : `<div class="empty">Выбери параметры и нажми «Сгенерировать»</div>`
       }`;
@@ -993,7 +993,7 @@
     arr,
     cls = "",
   ) => `<div class="block ${cls}"><div class="min">${b.min}′</div><div><b class="tag-${b.kind}">${esc(b.title)}</b>
-    ${b.metric ? `<div class="small">🎯 ${esc(b.metric)}</div>` : ""}${b.harder ? `<div class="small" style="color:var(--accent2)">⬆ Ты стабильно выполняешь норму — делай усложнение: ${esc(b.harder)}</div>` : ""}${b.easier ? `<div class="small" style="color:var(--danger)">⬇ Последние результаты ниже половины нормы — упрости упражнение</div>` : ""}
+    ${b.metric ? `<div class="small">${esc(b.metric)}</div>` : ""}${b.harder ? `<div class="small" style="color:var(--accent2)">⬆ Ты стабильно выполняешь норму — делай усложнение: ${esc(b.harder)}</div>` : ""}${b.easier ? `<div class="small" style="color:var(--danger)">⬇ Последние результаты ниже половины нормы — упрости упражнение</div>` : ""}
     ${b.desc ? `<details style="border:0;padding:0;margin:4px 0 0;background:none"><summary class="small muted" style="font-weight:400">как выполнять</summary><div class="small muted" style="white-space:pre-line">${esc(b.desc)}</div></details>` : ""}</div>
     <div>${b.drill ? `<span class="chip">${esc(typeName(drillById(b.drill)?.type))}</span>` : ""}</div></div>`;
   const typeName = (t) =>
@@ -1023,7 +1023,7 @@
       <div class="court-clock ${t.running ? "" : "paused"}" id="tClock">${fmtClock(s)}</div>
       ${
         b.metric
-          ? `<div class="court-metric">🎯 ${esc(b.metric)}</div>
+          ? `<div class="court-metric">${esc(b.metric)}</div>
         <div class="counter"><button class="cbtn minus" id="tMinus" aria-label="Минус один">−</button>
           <div class="cval" id="tScoreV">${score}</div>
           <button class="cbtn plus" id="tPlus" aria-label="Плюс один">+1</button></div>`
@@ -1156,15 +1156,19 @@
   V.log = () => {
     const w = weeklyLoads(12);
     const list = [...S.sessions].reverse();
-    return `<div class="page-head"><div><h1>Дневник</h1><p class="muted">Нагрузка = минуты × RPE (метод session-RPE). Растить её стоит плавно.</p></div><button class="btn primary" id="addSession">+ Записать тренировку</button></div>
-      <div class="grid g2"><div class="card"><h3>Нагрузка по неделям (AU)</h3>${barChart(w.map((x) => ({ v: x.load, l: fmt(x.week) })))}</div>
-      <div class="card"><h3>Минуты на корте по неделям</h3>${barChart(w.map((x) => ({ v: x.min, l: fmt(x.week), color: "var(--accent2)" })))}</div></div>
-      <div class="card mt">${list.length ? `<table><tr><th>Дата</th><th>Тип</th><th>Мин</th><th>RPE</th><th>Фокус</th><th>Заметки</th><th></th></tr>${list.map((s) => `<tr><td>${fmt(s.date)}</td><td>${esc(D.SESSION_TYPES[s.type])}</td><td>${s.min}</td><td>${s.rpe}</td><td>${s.skills.map((k) => `<span class="chip">${esc(skillName(k))}</span>`).join("")}</td><td class="small muted">${esc([...(s.reflect || []).filter(Boolean), s.notes].filter(Boolean).join(" · ").slice(0, 140))}</td><td class="row"><button class="btn sm ghost" data-edit-s="${s.id}">✎</button><button class="btn sm ghost danger" data-del-s="${s.id}">✕</button></td></tr>`).join("")}</table>` : `<div class="empty">Пока пусто. Запиши первую тренировку.</div>`}</div>`;
+    return `<div class="page-head"><div><h1>Дневник</h1><p class="muted">Нагрузка = минуты × RPE. Растить плавно.</p></div><button class="btn primary" id="addSession">+ Записать тренировку</button></div>
+      ${
+        list.length
+          ? `<div class="grid g2 mb"><div class="card"><h3>Нагрузка по неделям (AU)</h3>${barChart(w.map((x) => ({ v: x.load, l: fmt(x.week) })))}</div>
+      <div class="card"><h3>Минуты на корте по неделям</h3>${barChart(w.map((x) => ({ v: x.min, l: fmt(x.week), color: "var(--accent2)" })))}</div></div>`
+          : ""
+      }
+      <div class="card">${list.length ? `<table><tr><th>Дата</th><th>Тип</th><th>Мин</th><th>RPE</th><th>Фокус</th><th>Заметки</th><th></th></tr>${list.map((s) => `<tr><td>${fmt(s.date)}</td><td>${esc(D.SESSION_TYPES[s.type])}</td><td>${s.min}</td><td>${s.rpe}</td><td>${s.skills.map((k) => `<span class="chip">${esc(skillName(k))}</span>`).join("")}</td><td class="small muted">${esc([...(s.reflect || []).filter(Boolean), s.notes].filter(Boolean).join(" · ").slice(0, 140))}</td><td class="row"><button class="btn sm ghost" data-edit-s="${s.id}">✎</button><button class="btn sm ghost danger" data-del-s="${s.id}">✕</button></td></tr>`).join("")}</table>` : `<div class="empty">Пока пусто. Запиши первую тренировку.</div>`}</div>`;
   };
 
   V.skills = () => {
     const items = D.SKILLS.map((s) => ({ ...s, v: curRating(s.id) }));
-    return `<div class="page-head"><div><h1>Навыки</h1><p class="muted">Оцени каждый навык по наблюдаемым признакам (1–5). Переоценивай раз в 4–6 недель, лучше по видео.</p></div></div>
+    return `<div class="page-head"><div><h1>Навыки</h1><p class="muted">Оценка 1–5 по признакам. Раз в 4–6 недель.</p></div></div>
       <div class="grid g2"><div class="card" id="skRadar" style="display:grid;place-items:center">${radar(items)}</div>
       <div class="card"><h3>История оценок</h3><select id="skHist">${D.SKILLS.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select><div id="skHistChart" class="mt"></div></div></div>
       <div class="card mt"><h2>Рубрика самооценки</h2><table class="rubric">${D.SKILLS.map(
@@ -1195,7 +1199,7 @@
         (!f.q ||
           (d.name + d.en + d.desc).toLowerCase().includes(f.q.toLowerCase())),
     );
-    return `<div class="page-head"><div><h1>Упражнения</h1><p class="muted">${D.DRILLS.length} упражнений с измеримой целью. Записывай результат — прогресс виден на графике. Целевая успешность 60–80%: два раза подряд выполнил норму — усложняй, дважды меньше половины — упрости.</p></div></div>
+    return `<div class="page-head"><div><h1>Упражнения</h1><p class="muted">${D.DRILLS.length} упражнений с нормами. Дважды выполнил норму — усложняй.</p></div></div>
       <div class="card"><div class="grid g4">
         <label>Поиск<input id="fQ" value="${esc(f.q)}" placeholder="драйв, бласт…"></label>
         <label>Навык<select id="fSkill"><option value="">все</option>${D.SKILLS.map((s) => `<option value="${s.id}" ${f.skill === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
@@ -1210,12 +1214,12 @@
       bench = benchFor(d),
       m = masteryReached(d);
     return `<div class="card drill-card"><h3><span>${esc(d.name)}<div class="muted small" style="font-weight:400">${esc(d.en || "")}</div></span><span>${"●".repeat(d.level)}<span class="muted">${"●".repeat(3 - d.level)}</span></span></h3>
-      <div>${d.mode === "solo" ? `<span class="chip blue">соло</span>` : d.mode === "pair" ? `<span class="chip green">в паре</span>` : `<span class="chip">соло/пара</span>`}<span class="chip">${typeName(d.type)}</span>${d.skills.map((s) => `<span class="chip">${esc(skillName(s))}</span>`).join("")}<span class="chip">${d.min}′</span></div>
+      <div>${d.mode === "solo" ? `<span class="chip blue">соло</span>` : d.mode === "pair" ? `<span class="chip green">в паре</span>` : `<span class="chip">соло/пара</span>`}<span class="chip">${typeName(d.type)}</span><span class="chip">${d.min}′</span></div>
       <p class="small mt">${esc(d.desc)}</p>
-      ${d.metric ? `<div class="metric">🎯 ${esc(d.metric.label)}${d.metric.bench ? `<div class="muted">Ориентиры: новичок ${d.metric.bench[0]} · средний ${d.metric.bench[1]} · продвинутый ${d.metric.bench[2]}${d.metric.estimate ? " (оценка)" : ""}</div>` : ""}</div>` : ""}
-      ${d.harder ? `<p class="small ${m ? "" : "muted"}" ${m ? 'style="color:var(--accent2)"' : ""}>⬆ Усложнение: ${esc(d.harder)}</p>` : ""}
+      ${d.metric ? `<div class="metric">${esc(d.metric.label)}${d.metric.bench ? `<div class="muted">Ориентиры: новичок ${d.metric.bench[0]} · средний ${d.metric.bench[1]} · продвинутый ${d.metric.bench[2]}${d.metric.estimate ? " (оценка)" : ""}</div>` : ""}</div>` : ""}
+      ${d.harder && m ? `<p class="small" style="color:var(--accent2)">⬆ Норма выполнена — усложняй: ${esc(d.harder)}</p>` : ""}
       ${struggling(d) ? `<p class="small" style="color:var(--danger)">⬇ Два последних результата меньше половины ориентира — упрости: шире мишень, медленнее темп, меньше расстояние.</p>` : ""}
-      ${d.src ? `<p class="small muted">Источник: ${esc(d.src)}</p>` : ""}
+      ${(d.harder && !m) || d.src ? `<details class="more"><summary>Подробнее</summary>${d.harder && !m ? `<p class="small">Усложнение: ${esc(d.harder)}</p>` : ""}${d.src ? `<p class="small muted">Источник: ${esc(d.src)}</p>` : ""}</details>` : ""}
       ${
         hist.length >= 2
           ? lineChart(
@@ -1263,7 +1267,7 @@
     const uePts = S.matches
       .filter((m) => m.ue != null && m.games?.length)
       .map((m) => ({ v: +(m.ue / m.games.length).toFixed(1), l: fmt(m.date) }));
-    return `<div class="page-head"><div><h1>Матчи</h1><p class="muted">Перед матчем — 1–2 цели-процесса. После — виннеры, ошибки и откуда они. Это главные показатели, по данным исследований.</p></div><button class="btn primary" id="addMatch">+ Записать матч</button></div>
+    return `<div class="page-head"><div><h1>Матчи</h1><p class="muted">Виннеры, ошибки и где они случаются</p></div><button class="btn primary" id="addMatch">+ Записать матч</button></div>
       <div class="grid g4"><div class="card stat"><div class="v">${tot}</div><div class="l">матчей</div></div><div class="card stat"><div class="v">${w}–${tot - w}</div><div class="l">победы–поражения</div></div>
       <div class="card stat"><div class="v">${uePts.length ? uePts[uePts.length - 1].v : "—"}</div><div class="l">невынужд. ошибок за гейм (последний)</div></div>
       <div class="card stat"><div class="v">${S.matches.filter((m) => m.goal1).length ? Math.round((S.matches.filter((m) => m.goalHit === "yes").length / S.matches.filter((m) => m.goal1).length) * 100) + "%" : "—"}</div><div class="l">матчей с выполненной целью-процессом</div></div></div>
@@ -1404,7 +1408,7 @@
   };
 
   V.goals =
-    () => `<div class="page-head"><div><h1>Цели</h1><p class="muted">Сочетай цели трёх уровней: <b>процесс</b> (что делаешь), <b>результат</b> (измеримый показатель), <b>итог</b> (победы, рейтинг). Процесс контролируешь сам, итог — нет. План «если–то» повышает шанс выполнения.</p></div><button class="btn primary" id="addGoal">+ Новая цель</button></div>
+    () => `<div class="page-head"><div><h1>Цели</h1><p class="muted">Процесс → результат → итог. Контролируешь процесс.</p></div><button class="btn primary" id="addGoal">+ Новая цель</button></div>
     <div class="card">${S.goals.length ? S.goals.map(goalRow).join("") : `<div class="empty">Целей нет. Примеры:<br>${D.GOAL_EXAMPLES.map((e) => `<span class="chip">${esc(e)}</span>`).join(" ")}</div>`}</div>`;
 
   function openGoalForm() {
@@ -1440,7 +1444,7 @@
 
   // ---------- guide ----------
   V.guide =
-    () => `<div class="page-head"><div><h1>Принципы прогресса</h1><p class="muted">Выжимка исследования: коучинговые источники, федерации и научные работы по сквошу, моторному обучению и спортивной психологии.</p></div></div>
+    () => `<div class="page-head"><div><h1>Принципы</h1><p class="muted">Выжимка исследования и источники</p></div></div>
     ${D.GUIDE.map((s, i) => `<details ${i === 0 ? "open" : ""}><summary>${esc(s.title)}</summary>${s.html}</details>`).join("")}
     <details><summary>Источники</summary><ul class="small">${D.SOURCES.map(([t, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join("")}</ul></details>`;
 
@@ -1455,23 +1459,54 @@
       <p class="muted small">Установи сайт на главный экран — он откроется как приложение, без адресной строки, и будет работать на корте без интернета. Во время тренировки экран не гаснет, блоки объявляются голосом и вибрацией.</p>
       ${
         standalone()
-          ? `<p>✅ Уже установлено.</p>`
+          ? `<p>Уже установлено.</p>`
           : `<button class="btn primary install ${installEvt ? "show" : ""}" id="installBtn">Установить приложение</button>
       <p class="small mt"><b>iPhone (Safari):</b> «Поделиться» → «На экран „Домой“».<br><b>Android (Chrome):</b> меню ⋮ → «Установить приложение» или кнопка выше.</p>`
       }
       <p class="muted small">Чтобы установить на телефон, сайт должен открываться по https (например, через GitHub Pages или Netlify). Данные хранятся в каждом браузере отдельно — перенести их с компьютера можно через экспорт и импорт.</p></div>`;
 
   // ---------- router & events ----------
+  // 5 разделов вместо 10 вкладок; внутри раздела — переключатель подвкладок
+  const GROUPS = {
+    home: [["dashboard", "Главная"]],
+    train: [
+      ["plan", "План"],
+      ["ghost", "Гостинг"],
+      ["drills", "Упражнения"],
+    ],
+    diary: [
+      ["log", "Тренировки"],
+      ["matches", "Матчи"],
+    ],
+    progress: [
+      ["skills", "Навыки"],
+      ["goals", "Цели"],
+    ],
+    more: [
+      ["guide", "Принципы"],
+      ["data", "Данные"],
+    ],
+  };
+  const groupOf = (tab) =>
+    Object.keys(GROUPS).find((g) => GROUPS[g].some(([t]) => t === tab));
+  const lastInGroup = {};
+
   function render() {
-    const tab = (location.hash || "#dashboard").slice(1).split("?")[0];
-    const view = V[tab] || V.dashboard;
-    $("#app").innerHTML = view();
-    $$("#nav a").forEach((a) =>
-      a.classList.toggle(
-        "active",
-        a.dataset.tab === (V[tab] ? tab : "dashboard"),
-      ),
-    );
+    let tab = (location.hash || "#dashboard").slice(1).split("?")[0];
+    if (!V[tab]) tab = "dashboard";
+    const g = groupOf(tab);
+    lastInGroup[g] = tab;
+    const items = GROUPS[g];
+    const sub =
+      items.length > 1
+        ? `<div class="subnav">${items.map(([t, l]) => `<a href="#${t}" class="${t === tab ? "on" : ""}">${l}</a>`).join("")}</div>`
+        : "";
+    $("#app").innerHTML = sub + V[tab]();
+    $$("#nav a").forEach((a) => {
+      const ag = a.dataset.group;
+      a.classList.toggle("active", ag === g);
+      a.setAttribute("href", "#" + (lastInGroup[ag] || GROUPS[ag][0][0]));
+    });
     bind(tab);
   }
 
@@ -1524,6 +1559,16 @@
     };
     on("#gSets, #gWork, #gRest, #gInt", "change", () => {
       const c = gRead();
+      $$("[data-gpreset]").forEach((b) => {
+        const p = GHOST_PRESETS[b.dataset.gpreset];
+        b.classList.toggle(
+          "primary",
+          p.sets === c.sets &&
+            p.work === c.work &&
+            p.rest === c.rest &&
+            p.interval === c.interval,
+        );
+      });
       const el = $("#gTotal");
       if (el)
         el.textContent = `Всего ≈ ${Math.round(ghostTotalSec(c) / 60)} мин · около ${Math.floor(c.work / c.interval) * c.sets} команд`;

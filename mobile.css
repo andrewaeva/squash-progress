@@ -165,39 +165,65 @@ body {
   .stat .l {
     font-size: 12px;
   }
-  /* навигация — нижняя панель с прокруткой, под большой палец */
+  /* навигация — нижняя панель из 5 разделов под большой палец */
   nav#nav {
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
     z-index: 20;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    gap: 2px;
-    scroll-snap-type: x proximity;
-    background: rgba(14, 17, 22, 0.97);
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0;
+    border-radius: 0;
+    background: rgba(14, 16, 21, 0.97);
     border-top: 1px solid var(--line);
-    padding: 6px 6px max(6px, env(safe-area-inset-bottom));
-    scrollbar-width: none;
-  }
-  nav#nav::-webkit-scrollbar {
-    display: none;
+    padding: 4px 4px max(6px, env(safe-area-inset-bottom));
   }
   nav#nav a {
-    flex: 0 0 auto;
-    min-width: 84px;
-    min-height: 48px;
-    display: grid;
-    place-items: center;
-    font-size: 13px;
-    scroll-snap-align: start;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    min-height: 54px;
+    padding: 4px 0;
+    font-size: 11px;
+    border-radius: 12px;
+  }
+  nav#nav a.active {
+    background: transparent;
+    color: var(--accent);
+  }
+  nav#nav a svg {
+    display: block;
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .subnav {
+    display: flex;
+    width: 100%;
+    margin-bottom: 16px;
+  }
+  .subnav a {
+    flex: 1;
+    text-align: center;
+    padding: 8px 6px;
+  }
+  .topbar {
+    justify-content: flex-start;
   }
   main {
     padding: 16px 14px 24px;
   }
   h1 {
-    font-size: 22px;
+    font-size: 24px;
+  }
+  .card {
+    padding: 16px;
   }
   .page-head .btn {
     width: 100%;
@@ -385,5 +411,25 @@ a.btn {
   }
   .gverdict {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .gfoot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .gfoot .row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .planhead {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .planhead .row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
   }
 }
