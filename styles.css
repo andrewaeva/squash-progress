@@ -789,3 +789,83 @@ details.fold summary {
   font-weight: 600;
   white-space: nowrap;
 }
+
+/* ---------- упрощённые экраны ---------- */
+.steps {
+  list-style: none;
+  counter-reset: st;
+  padding: 0;
+  margin: 12px 0 16px;
+}
+.steps li {
+  counter-increment: st;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.steps li:last-child {
+  border-bottom: 0;
+}
+.steps li span:first-child::before {
+  content: counter(st);
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: var(--panel2);
+  color: var(--muted);
+  font-size: 12px;
+}
+.big-cta {
+  width: 100%;
+  min-height: 56px;
+  font-size: 17px;
+}
+.sec {
+  margin: 28px 0 12px;
+}
+.sec h2,
+h2.sec {
+  font-size: 20px;
+}
+.spread.sec h2 {
+  margin: 0;
+}
+button.linkcard {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+.linkcard.hl {
+  border-color: rgba(245, 197, 24, 0.35);
+}
+.rec {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rec-v {
+  text-align: right;
+  white-space: nowrap;
+}
+.rec-v > b {
+  font-size: 20px;
+}
+.goal.done b {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+details.rubric-card {
+  padding: 20px;
+  margin: 0;
+}
+details.rubric-card summary {
+  color: var(--accent);
+}

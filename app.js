@@ -939,63 +939,54 @@
   // ---------- views ----------
   const V = {};
 
-  V.dashboard = () => {
+  // ---------- «Сегодня»: что делать прямо сейчас ----------
+  // План на день собирается один раз и хранится, чтобы не меняться при каждом открытии.
+  const todayPlan = () => {
+    if (S.plan?.running) return S.plan;
+    if (!S.plan || S.plan.created !== today()) {
+      S.plan = generatePlan({
+        minutes: S.plan?.minutes || 45,
+        mode: S.plan?.mode || "solo",
+        focus: "auto",
+      });
+      save();
+    }
+    return S.plan;
+  };
+
+  V.today = () => {
     const wk = weeklyLoads(1)[0];
-    const ls = loadStatus();
     const streak = weekStreak();
-    const last10 = S.matches.filter((m) => matchResult(m).known).slice(-10);
-    const wins = last10.filter((m) => matchResult(m).win).length;
-    const weak = weakestSkills(
-      1,
-      D.SKILLS.filter((s) => s.trainable !== false),
-    )[0];
-    const recDrill = weak && drillsFor(weak.id, "solo")[0];
     const rated = D.SKILLS.filter((s) => curRating(s.id)).length;
+    const p = todayPlan();
     const goal = S.goals
       .filter((g) => !g.done)
       .sort((a, b) => (a.deadline || "9").localeCompare(b.deadline || "9"))[0];
     const tip = D.TIPS[Math.floor(Date.now() / dayMs) % D.TIPS.length];
-    const insights = matchInsights();
-    const hasS = S.sessions.length > 0;
+    const target = S.profile.weeklyTarget;
     return `
-      <div class="page-head"><div><h1>Привет${S.profile.name ? ", " + esc(S.profile.name) : ""}!</h1><p class="muted">${wk.count ? `На этой неделе ${wk.count} из ${S.profile.weeklyTarget} тренировок` : "Практика · измерение · разбор матчей"}</p></div></div>
-      ${rated < 4 ? `<div class="card hl mb"><h3>Начни с самооценки</h3><p class="muted">Оцени навыки по рубрике 1–5 — тогда тренировки будут собираться под твои слабые места.</p><a class="btn primary" href="#skills">Оценить навыки</a></div>` : ""}
-      <div class="card today mb"><h3>Сегодня</h3>${weak ? `<p class="today-main">${curRating(weak.id) ? "Слабое место" : "Начни с навыка"} — <b>${esc(weak.name)}</b>${curRating(weak.id) ? ` <span class="muted">· ${curRating(weak.id)}/5</span>` : ""}</p>${recDrill ? `<p class="muted small">Упражнение: <b style="color:var(--text)">${esc(recDrill.name)}</b>${recDrill.metric ? ` — ${esc(recDrill.metric.label.toLowerCase())}` : ""}</p>` : ""}` : ""}
-        <div class="row mt"><a class="btn primary" href="#plan">Собрать тренировку</a><a class="btn" href="#ghost">Гостинг</a><button class="btn ghost" id="dashLog">+ Записать</button></div>
-        <div class="tip mt small">${esc(tip)}</div></div>
-      <div class="grid g4">
-        <div class="card stat"><div class="v">${wk.count}/${S.profile.weeklyTarget}</div><div class="l">тренировок за неделю</div><div class="bar mt"><i style="width:${Math.min(100, (wk.count / S.profile.weeklyTarget) * 100)}%"></i></div></div>
-        <div class="card stat"><div class="v">${streak}</div><div class="l">${plural(streak, "неделя", "недели", "недель")} без пропусков</div></div>
-        <div class="card stat"><div class="v">${wk.min}</div><div class="l">минут за неделю</div></div>
-        <div class="card stat"><div class="v">${last10.length ? Math.round((wins / last10.length) * 100) + "%" : "—"}</div><div class="l">побед ${last10.length ? `в ${last10.length} ${plural(last10.length, "последнем матче", "последних матчах", "последних матчах")}` : "в матчах"}</div></div>
-      </div>
-      ${
-        hasS || insights.length
-          ? `<div class="grid g2 mt">
+      <div class="page-head"><div><h1>Привет${S.profile.name ? ", " + esc(S.profile.name) : ""}!</h1>
+        <p class="muted">${wk.count >= target ? "Недельная цель выполнена — отлично!" : `На этой неделе ${wk.count} из ${target} ${plural(target, "тренировки", "тренировок", "тренировок")}`}${streak > 1 ? ` · ${streak} ${plural(streak, "неделя", "недели", "недель")} подряд` : ""}</p></div></div>
+      <div class="card today">
+        <h3>${S.sessions.some((x) => x.date === today()) && !p.running ? "Сегодня ты уже тренировался ✓ · можно ещё" : "Тренировка на сегодня"}</h3>
+        <p class="today-main">${p.minutes} мин · ${p.mode === "solo" ? "соло" : "в паре"} · ${p.focus.map((id) => `<b>${esc(skillName(id))}</b>`).join(" и ")}</p>
+        ${p.note ? `<p class="small" style="color:var(--accent)">${esc(p.note)}</p>` : ""}
+        <ol class="steps">${p.blocks.map((b) => `<li><span>${esc(b.title)}</span><span class="muted">${b.min}′</span></li>`).join("")}</ol>
         ${
-          hasS
-            ? `<div class="card ${ls.level === "warn" ? "warn" : ""}"><h3>Нагрузка ${ls.ratio ? `· индекс ${ls.ratio.toFixed(2)}` : ""}</h3><p class="${ls.level === "ok" ? "" : "muted"}">${esc(ls.text)}</p>${barChart(
-                weeklyLoads(8).map((w) => ({ v: w.load, l: fmt(w.week) })),
-                { h: 90 },
-              )}</div>`
-            : ""
+          p.running
+            ? `<a class="btn primary big-cta" href="#plan">Вернуться к тренировке</a>`
+            : `<button class="btn primary big-cta" id="pStart">▶ Начать</button>
+        <div class="row mt"><button class="btn" id="pRegen">Другой вариант</button><a class="btn ghost" href="#plan">Настроить</a></div>`
         }
-        ${
-          insights.length
-            ? `<div class="card"><h3>Выводы по матчам</h3>${insights
-                .slice(0, 3)
-                .map(
-                  (x) =>
-                    `<div class="list-item"><b>${esc(x.title)}</b><div class="muted small">${esc(x.text)}</div></div>`,
-                )
-                .join("")}</div>`
-            : ""
-        }</div>`
-          : ""
-      }
-      ${goal ? `<div class="card mt"><h3>Ближайшая цель</h3>${goalRow(goal)}</div>` : `<a class="card mt linkcard" href="#goals"><span><b>Поставь цель</b><span class="muted small"> — например, «3 соло-тренировки в неделю»</span></span><span class="muted">→</span></a>`}`;
+      </div>
+      <div class="grid g2 mt">
+        <a class="card linkcard" href="#ghost"><span><b>Гостинг с голосом</b><span class="muted small"><br>Передвижение и выносливость, 5–10 мин</span></span><span class="muted">→</span></a>
+        <button class="card linkcard" id="dashLog"><span><b>Записать тренировку</b><span class="muted small"><br>Если занимался без таймера</span></span><span class="muted">+</span></button>
+      </div>
+      ${rated < 4 ? `<a class="card linkcard mt hl" href="#progress"><span><b>Оцени свои навыки</b><span class="muted small"><br>Тогда план будет собираться под твои слабые места</span></span><span>→</span></a>` : ""}
+      ${goal ? `<div class="card mt"><h3>Цель</h3>${goalRow(goal)}</div>` : ""}
+      <div class="tip mt small">${esc(tip)}</div>`;
   };
-
   V.ghost = () => {
     if (S.ghostRun) return ghostRunView();
     const c = ghostCfg();
@@ -1158,44 +1149,36 @@
       },
     );
   }
-  // ---------- session form ----------
+  // ---------- запись тренировки: только то, что реально нужно ----------
+  const LOG_TYPES = {
+    solo: "Соло",
+    pair: "С партнёром",
+    coach: "С тренером",
+    match: "Игра",
+    fitness: "Физподготовка",
+  };
   function openSessionForm(pre = {}, after) {
     const s = Object.assign(
-      {
-        date: today(),
-        type: "solo",
-        min: 45,
-        rpe: 6,
-        feel: 3,
-        skills: [],
-        notes: "",
-        reflect: {},
-      },
+      { date: today(), type: "solo", min: 45, skills: [], notes: "" },
       pre,
     );
+    const types = { ...LOG_TYPES };
+    if (!types[s.type]) types[s.type] = D.SESSION_TYPES[s.type] || s.type; // старые записи
     modal(
-      `<h2>${pre.id ? "Редактировать" : "Записать"} тренировку</h2>
-      <div class="grid g3"><label>Дата<input name="date" type="date" value="${s.date}"></label>
-      <label>Тип<select name="type">${Object.entries(D.SESSION_TYPES)
+      `<h2>${pre.id ? "Изменить" : "Записать"} тренировку</h2>
+      <div class="grid g3 tight"><label>Дата<input name="date" type="date" value="${s.date}"></label>
+      <label>Минут<input name="min" type="number" min="1" value="${s.min}"></label>
+      <label>Формат<select name="type">${Object.entries(types)
         .map(
           ([k, v]) =>
-            `<option value="${k}" ${s.type === k ? "selected" : ""}>${v}</option>`,
+            `<option value="${k}" ${s.type === k ? "selected" : ""}>${esc(v)}</option>`,
         )
-        .join("")}</select></label>
-      <label>Минут<input name="min" type="number" value="${s.min}"></label></div>
-      <label>Тяжесть (RPE): <b id="rpeV">${s.rpe}</b> — <span id="rpeT" class="muted">${D.RPE[s.rpe]}</span><input name="rpe" type="range" min="1" max="10" value="${s.rpe}"></label>
-      <label>Самочувствие (1–5)<input name="feel" type="range" min="1" max="5" value="${s.feel}"></label>
+        .join("")}</select></label></div>
       <label>Над чем работал</label><div class="chips-select" id="skChips">${D.SKILLS.map((k) => `<span class="chip ${s.skills.includes(k.id) ? "on" : ""}" data-id="${k.id}">${esc(k.name)}</span>`).join("")}</div>
-      ${s.scores?.length ? `<p class="small mt">Результаты упражнений: ${s.scores.map((x) => `${esc(drillById(x.drill)?.name)} — <b>${x.v}</b>`).join("; ")}</p>` : ""}
-      <details class="fold mt" ${(Array.isArray(s.reflect) ? s.reflect : []).some(Boolean) ? "open" : ""}><summary>Рефлексия <span class="muted">· по желанию</span></summary>${D.REFLECT.session.map((q, i) => `<label>${esc(q)}<input name="r${i}" value="${esc(s.reflect?.[i] || "")}"></label>`).join("")}</details>
-      <label>Заметки<textarea name="notes">${esc(s.notes)}</textarea></label>
+      ${s.scores?.length ? `<p class="small mt">Результаты: ${s.scores.map((x) => `${esc(drillById(x.drill)?.name)} — <b>${x.v}</b>`).join("; ")}</p>` : ""}
+      <label class="mt">Заметка<textarea name="notes" placeholder="Что получилось, что исправить в следующий раз">${esc(s.notes)}</textarea></label>
       <div class="row dlg-foot"><button class="btn primary" id="sSave">Сохранить</button><button class="btn" data-close>Отмена</button></div>`,
       (dlg) => {
-        const r = $("[name=rpe]", dlg);
-        r.oninput = () => {
-          $("#rpeV").textContent = r.value;
-          $("#rpeT").textContent = D.RPE[r.value];
-        };
         $$("#skChips .chip", dlg).forEach(
           (c) => (c.onclick = () => c.classList.toggle("on")),
         );
@@ -1210,11 +1193,8 @@
             date: f("date"),
             type: f("type"),
             min: +f("min"),
-            rpe: +f("rpe"),
-            feel: +f("feel"),
             notes: f("notes"),
             skills: $$("#skChips .chip.on", dlg).map((c) => c.dataset.id),
-            reflect: D.REFLECT.session.map((_, i) => f("r" + i)),
           };
           const i = S.sessions.findIndex((x) => x.id === rec.id);
           i >= 0 ? (S.sessions[i] = rec) : S.sessions.push(rec);
@@ -1230,48 +1210,74 @@
           save();
           dlg.close();
           toast("Тренировка сохранена");
-          location.hash = "#log";
-          render();
+          if (location.hash !== "#progress") location.hash = "#progress";
+          else render();
         };
       },
     );
   }
 
-  V.log = () => {
-    const w = weeklyLoads(12);
-    const list = [...S.sessions].reverse();
-    return `<div class="page-head"><div><h1>Дневник</h1><p class="muted">Нагрузка = минуты × RPE. Растить плавно.</p></div><button class="btn primary" id="addSession">+ Записать тренировку</button></div>
-      ${
-        list.length
-          ? `<div class="grid g2 mb"><div class="card"><h3>Нагрузка по неделям (AU)</h3>${barChart(w.map((x) => ({ v: x.load, l: fmt(x.week) })))}</div>
-      <div class="card"><h3>Минуты на корте по неделям</h3>${barChart(w.map((x) => ({ v: x.min, l: fmt(x.week), color: "var(--accent2)" })))}</div></div>`
-          : ""
-      }
-      <div class="card">${list.length ? `<table><tr><th>Дата</th><th>Тип</th><th>Мин</th><th>RPE</th><th>Фокус</th><th>Заметки</th><th></th></tr>${list.map((s) => `<tr><td>${fmt(s.date)}</td><td>${esc(D.SESSION_TYPES[s.type])}</td><td>${s.min}</td><td>${s.rpe}</td><td>${s.skills.map((k) => `<span class="chip">${esc(skillName(k))}</span>`).join("")}</td><td class="small muted">${esc([...(Array.isArray(s.reflect) ? s.reflect : []).filter(Boolean), s.notes].filter(Boolean).join(" · ").slice(0, 140))}</td><td class="row"><button class="btn sm ghost" data-edit-s="${s.id}">✎</button><button class="btn sm ghost danger" data-del-s="${s.id}">✕</button></td></tr>`).join("")}</table>` : `<div class="empty">Пока пусто. Запиши первую тренировку.</div>`}</div>`;
+  // ---------- «Прогресс»: всё о росте на одной странице ----------
+  const sessionRow = (s) =>
+    `<div class="list-item"><div class="spread"><div><b>${fmt(s.date)}</b> · ${esc(LOG_TYPES[s.type] || D.SESSION_TYPES[s.type] || "")} · ${s.min} мин</div>
+      <div class="row"><button class="btn sm ghost" data-edit-s="${s.id}" aria-label="Изменить">✎</button><button class="btn sm ghost danger" data-del-s="${s.id}" aria-label="Удалить">✕</button></div></div>
+      ${s.skills?.length ? `<div>${s.skills.map((k) => `<span class="chip">${esc(skillName(k))}</span>`).join("")}</div>` : ""}
+      ${s.notes ? `<div class="small muted">${esc(s.notes)}</div>` : ""}</div>`;
+
+  const recordsHtml = () => {
+    const rows = D.DRILLS.filter((d) => (S.scores[d.id] || []).length).map(
+      (d) => {
+        const h = S.scores[d.id];
+        const last = h[h.length - 1].v,
+          prev = h.length > 1 ? h[h.length - 2].v : null,
+          bench = benchFor(d);
+        const trend =
+          prev == null ? "" : last > prev ? "↑" : last < prev ? "↓" : "→";
+        return `<div class="list-item rec"><div><b>${esc(d.name)}</b><div class="small muted">${esc(d.metric?.label || "")}</div></div>
+          <div class="rec-v"><b>${last}</b> <span class="muted">${trend}</span><div class="small muted">рекорд ${bestScore(d.id)}${bench != null ? ` · норма ${bench}` : ""}</div>
+          ${masteryReached(d) ? `<div class="small" style="color:var(--accent2)">пора усложнять</div>` : ""}</div></div>`;
+      },
+    );
+    return rows.length
+      ? rows.join("")
+      : `<div class="empty small">Результаты появятся, когда запишешь счёт в упражнении — на корте (кнопка +1) или в разделе «Упражнения».</div>`;
   };
 
-  V.skills = () => {
+  V.progress = () => {
+    const wk = weeklyLoads(1)[0];
+    const streak = weekStreak();
     const items = D.SKILLS.map((s) => ({ ...s, v: curRating(s.id) }));
-    return `<div class="page-head"><div><h1>Навыки</h1><p class="muted">Оценка 1–5 по признакам. Раз в 4–6 недель.</p></div></div>
-      <div class="grid g2"><div class="card" id="skRadar" style="display:grid;place-items:center">${radar(items)}</div>
-      <div class="card"><h3>История оценок</h3><select id="skHist">${D.SKILLS.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select><div id="skHistChart" class="mt"></div></div></div>
-      <div class="card mt"><h2>Рубрика самооценки</h2><p class="small muted">Выбери уровень, который показываешь стабильно, — под цифрами появится его описание.</p><table class="rubric">${D.SKILLS.map(
-        (
-          s,
-        ) => `<tr><td>${esc(s.name)}<div class="muted small" style="font-weight:400">${s.group || ""}</div></td><td>
-        <div>${[1, 2, 3, 4, 5].map((n) => `<span class="lvl ${curRating(s.id) === n ? "on" : ""}" data-rate="${s.id}" data-v="${n}">${n}</span>`).join("")}</div>
-        <div class="small muted mt lvl-desc" id="lvlDesc-${s.id}">${curRating(s.id) ? esc(s.levels[curRating(s.id) - 1]) : ""}</div></td></tr>`,
-      ).join("")}</table></div>
-      <h2 class="mt" style="margin-top:24px">Технические чек-листы</h2><p class="muted small">Сними себя на телефон (сзади корта, по центру, выше стекла) и отметь пункты, которые выполняются стабильно.</p>
-      ${D.TECH.map((t) => {
-        const ch = S.tech[t.id] || {};
-        const n = t.points.filter((_, i) => ch[i]).length;
-        return `<details><summary>${esc(t.name)} <span class="muted small">· ${n}/${t.points.length}</span></summary>
-        ${t.points.map((p, i) => `<label class="row" style="color:var(--text);margin-bottom:4px"><input type="checkbox" data-tech="${t.id}" data-i="${i}" ${ch[i] ? "checked" : ""}> ${esc(p)}</label>`).join("")}
-        ${t.faults?.length ? `<h3 class="mt">Частые ошибки → исправление</h3><table>${t.faults.map(([a, b]) => `<tr><td>${esc(a)}</td><td class="muted">${esc(b)}</td></tr>`).join("")}</table>` : ""}</details>`;
-      }).join("")}`;
-  };
+    const rated = items.filter((x) => x.v).length;
+    const list = [...S.sessions].reverse();
+    const shown = V.progress.all ? list : list.slice(0, 8);
+    return `<div class="page-head"><div><h1>Прогресс</h1></div><button class="btn primary" id="addSession">+ Записать тренировку</button></div>
+      <div class="grid g3 tight3">
+        <div class="card stat"><div class="v">${wk.count}/${S.profile.weeklyTarget}</div><div class="l">за неделю</div></div>
+        <div class="card stat"><div class="v">${streak}</div><div class="l">${plural(streak, "неделя", "недели", "недель")} подряд</div></div>
+        <div class="card stat"><div class="v">${wk.min}</div><div class="l">минут за неделю</div></div>
+      </div>
 
+      <h2 class="sec">Навыки</h2>
+      <div class="grid g2">
+        <div class="card" id="skRadar" style="display:grid;place-items:center">${radar(items)}</div>
+        <details class="card rubric-card" ${rated < 4 ? "open" : ""}><summary>${rated ? `Оценено ${rated} из ${D.SKILLS.length} — изменить` : "Оценить навыки"}</summary>
+          <p class="small muted">Выбери уровень, который показываешь стабильно. Переоценивай раз в 4–6 недель.</p>
+          <table class="rubric">${D.SKILLS.map(
+            (s) => `<tr><td>${esc(s.name)}</td><td>
+            <div>${[1, 2, 3, 4, 5].map((n) => `<span class="lvl ${curRating(s.id) === n ? "on" : ""}" data-rate="${s.id}" data-v="${n}">${n}</span>`).join("")}</div>
+            <div class="small muted mt lvl-desc" id="lvlDesc-${s.id}">${curRating(s.id) ? esc(s.levels[curRating(s.id) - 1]) : ""}</div></td></tr>`,
+          ).join("")}</table></details>
+      </div>
+
+      <h2 class="sec">Результаты в упражнениях</h2>
+      <div class="card">${recordsHtml()}</div>
+
+      <div class="spread sec"><h2>Цели</h2><button class="btn sm" id="addGoal">+ Цель</button></div>
+      <div class="card">${S.goals.length ? S.goals.map(goalRow).join("") : `<div class="empty small">Например: «${esc(pick(D.GOAL_EXAMPLES))}»</div>`}</div>
+
+      <h2 class="sec">История</h2>
+      <div class="card">${list.length ? shown.map(sessionRow).join("") + (list.length > shown.length ? `<button class="btn ghost mt" id="showAll">Показать все (${list.length})</button>` : "") : `<div class="empty small">Пока пусто. После тренировки с таймером запись появится здесь.</div>`}</div>`;
+  };
   V.drills = () => {
     const f =
       V.drills.f || (V.drills.f = { skill: "", mode: "", type: "", q: "" });
@@ -1323,171 +1329,6 @@
       ${d.metric ? `<span class="row"><input type="number" style="width:90px" placeholder="рез." id="sc-${d.id}"><button class="btn sm" data-score="${d.id}">Записать</button></span>` : ""}</div></div>`;
   };
 
-  // ---------- matches ----------
-  function matchInsights() {
-    const ms = S.matches
-      .slice(-5)
-      .filter((m) => m.ue != null || m.winners != null);
-    if (!ms.length) return [];
-    const sum = (k) => ms.reduce((a, m) => a + (+m[k] || 0), 0);
-    const agg = {
-      ue: sum("ue"),
-      winners: sum("winners"),
-      forced: sum("forced"),
-      tins: sum("tins"),
-      ueFront: sum("ueFront"),
-      ueMid: sum("ueMid"),
-      ueBack: sum("ueBack"),
-      games: ms.reduce((a, m) => a + (m.games?.length || 0), 0) || 1,
-      n: ms.length,
-      goalsHit: ms.filter((m) => m.goalHit === "yes").length,
-      goalsSet: ms.filter((m) => m.goal1).length,
-    };
-    return D.MATCH_RULES.filter((r) => r.when(agg)).map((r) => ({
-      title: r.title,
-      text: typeof r.text === "function" ? r.text(agg) : r.text,
-      skill: r.skill,
-    }));
-  }
-
-  V.matches = () => {
-    const ms = [...S.matches].reverse();
-    const tot = S.matches.length;
-    const w = S.matches.filter((m) => matchResult(m).win).length;
-    const l = S.matches.filter((m) => matchResult(m).loss).length;
-    const ins = matchInsights();
-    const uePts = S.matches
-      .filter((m) => m.ue != null && m.games?.length)
-      .map((m) => ({ v: +(m.ue / m.games.length).toFixed(1), l: fmt(m.date) }));
-    if (!tot)
-      return `<div class="page-head"><div><h1>Матчи</h1><p class="muted">Виннеры, ошибки и где они случаются</p></div></div>
-      <div class="card empty-big"><h2>Матчей пока нет</h2><p class="muted">Перед игрой поставь 1–2 цели-процесса, после — запиши счёт, виннеры и невынужденные ошибки. Через пару матчей здесь появятся выводы: в какой зоне корта ты теряешь очки и что тренировать.</p><button class="btn primary" id="addMatch">+ Записать матч</button></div>`;
-    return `<div class="page-head"><div><h1>Матчи</h1><p class="muted">Виннеры, ошибки и где они случаются</p></div><button class="btn primary" id="addMatch">+ Записать матч</button></div>
-      <div class="grid g4"><div class="card stat"><div class="v">${tot}</div><div class="l">матчей</div></div><div class="card stat"><div class="v">${w}–${l}</div><div class="l">победы–поражения</div></div>
-      <div class="card stat"><div class="v">${uePts.length ? uePts[uePts.length - 1].v : "—"}</div><div class="l">невынужд. ошибок за гейм (последний)</div></div>
-      <div class="card stat"><div class="v">${S.matches.filter((m) => m.goal1).length ? Math.round((S.matches.filter((m) => m.goalHit === "yes").length / S.matches.filter((m) => m.goal1).length) * 100) + "%" : "—"}</div><div class="l">матчей с выполненной целью-процессом</div></div></div>
-      <div class="grid g2 mt"><div class="card"><h3>Невынужденные ошибки за гейм</h3>${lineChart(uePts, { h: 110, min: 0 })}</div>
-      <div class="card"><h3>Выводы (последние 5 матчей)</h3>${ins.length ? ins.map((x) => `<div class="list-item"><b>${esc(x.title)}</b><div class="small muted">${esc(x.text)}</div>${x.skill ? `<button class="btn sm mt" data-train="${x.skill}">Собрать тренировку на «${esc(skillName(x.skill))}»</button>` : ""}</div>`).join("") : `<div class="empty small">Записывай ошибки и виннеры — здесь появятся подсказки</div>`}</div></div>
-      <div class="card mt">${
-        ms.length
-          ? ms
-              .map((m) => {
-                const r = matchResult(m);
-                return `<div class="list-item"><div class="spread"><div><b>${fmt(m.date)} · ${esc(m.opp || "Соперник")}</b> ${m.oppType ? `<span class="chip">${esc(D.OPP_TYPES[m.oppType]?.name || "")}</span>` : ""} ${r.known ? `<span class="chip ${r.win ? "green" : r.loss ? "red" : ""}">${r.win ? "Победа" : r.loss ? "Поражение" : "Ничья"} ${r.a}:${r.b}</span>` : `<span class="chip">счёт не указан</span>`}
-        <span class="muted small">${(m.games || []).map((g) => g.join("–")).join(", ")}</span></div><div class="row"><button class="btn sm ghost" data-edit-m="${m.id}">✎</button><button class="btn sm ghost danger" data-del-m="${m.id}">✕</button></div></div>
-        <div class="small muted">${m.winners != null ? `Виннеры ${m.winners} · Невынужд. ${m.ue} (перед ${m.ueFront || 0} / сред ${m.ueMid || 0} / зад ${m.ueBack || 0}) · Тин ${m.tins || 0}` : ""}${m.goal1 ? ` · Цель: «${esc(m.goal1)}» — ${m.goalHit === "yes" ? "✅" : m.goalHit === "part" ? "🟡" : "❌"}` : ""}</div>
-        ${m.good || m.bad ? `<div class="small">${m.good ? "👍 " + esc(m.good) : ""} ${m.bad ? " 👎 " + esc(m.bad) : ""}</div>` : ""}</div>`;
-              })
-              .join("")
-          : `<div class="empty">Матчей пока нет</div>`
-      }</div>`;
-  };
-
-  function openMatchForm(pre = {}) {
-    const m = Object.assign(
-      {
-        date: today(),
-        opp: "",
-        oppType: "",
-        games: [
-          [0, 0],
-          [0, 0],
-          [0, 0],
-        ],
-        min: 45,
-        rpe: 8,
-        goal1: "",
-        goal2: "",
-        goalHit: "",
-        winners: "",
-        ue: "",
-        forced: "",
-        ueFront: "",
-        ueMid: "",
-        ueBack: "",
-        tins: "",
-        good: "",
-        bad: "",
-        reflect: [],
-      },
-      pre,
-    );
-    const g = [...m.games];
-    while (g.length < 5) g.push(["", ""]);
-    const ot = m.oppType && D.OPP_TYPES[m.oppType];
-    modal(
-      `<h2>${pre.id ? "Редактировать" : "Записать"} матч</h2>
-      <div class="grid g3"><label>Дата<input name="date" type="date" value="${m.date}"></label><label>Соперник<input name="opp" value="${esc(m.opp)}"></label>
-      <label>Стиль соперника<select name="oppType"><option value="">—</option>${Object.entries(
-        D.OPP_TYPES,
-      )
-        .map(
-          ([k, v]) =>
-            `<option value="${k}" ${m.oppType === k ? "selected" : ""}>${esc(v.name)}</option>`,
-        )
-        .join("")}</select></label></div>
-      <div id="oppPlan" class="tip small" style="${ot ? "" : "display:none"}">${ot ? esc(ot.plan) : ""}</div>
-      <h3 class="mt">План (до матча)</h3><div class="grid g2"><label>Цель-процесс 1<input name="goal1" value="${esc(m.goal1)}" placeholder="${esc(pick(D.PROCESS_GOALS))}"></label><label>Цель-процесс 2<input name="goal2" value="${esc(m.goal2)}"></label></div>
-      <h3>Счёт по геймам · я – соперник</h3><div class="games">${g.map((x, i) => `<div class="game"><span>${i + 1}</span><input type="number" name="g${i}a" value="${x[0] === 0 && x[1] === 0 ? "" : x[0]}"><i>–</i><input type="number" name="g${i}b" value="${x[0] === 0 && x[1] === 0 ? "" : x[1]}"></div>`).join("")}</div>
-      <h3 class="mt">Статистика · по памяти или по видео</h3><div class="grid g4 tight"><label>Мои виннеры<input type="number" data-step name="winners" value="${m.winners}"></label><label>Невынужд. ошибки<input type="number" data-step name="ue" value="${m.ue}"></label><label>Вынужд. ошибки<input type="number" data-step name="forced" value="${m.forced}"></label><label>Мячей в тин<input type="number" data-step name="tins" value="${m.tins}"></label></div>
-      <p class="small muted">Где были невынужденные ошибки</p><div class="grid g3 tight3"><label>Перед<input type="number" data-step name="ueFront" value="${m.ueFront}"></label><label>Середина<input type="number" data-step name="ueMid" value="${m.ueMid}"></label><label>Зад<input type="number" data-step name="ueBack" value="${m.ueBack}"></label></div>
-      <div class="grid g3 tight"><label>Минут<input type="number" name="min" value="${m.min}"></label><label>RPE<input type="number" min="1" max="10" name="rpe" value="${m.rpe}"></label><label>Цели выполнены?<select name="goalHit"><option value="">—</option><option value="yes" ${m.goalHit === "yes" ? "selected" : ""}>Да</option><option value="part" ${m.goalHit === "part" ? "selected" : ""}>Частично</option><option value="no" ${m.goalHit === "no" ? "selected" : ""}>Нет</option></select></label></div>
-      <details class="fold" ${m.good || m.bad ? "open" : ""}><summary>Рефлексия <span class="muted">· по желанию</span></summary>
-      <label>Что сработало<input name="good" value="${esc(m.good)}"></label><label>Что не сработало<input name="bad" value="${esc(m.bad)}"></label>
-      ${D.REFLECT.match.map((q, i) => `<label>${esc(q)}<input name="mr${i}" value="${esc(m.reflect?.[i] || "")}"></label>`).join("")}</details>
-      <div class="row dlg-foot"><button class="btn primary" id="mSave">Сохранить</button><button class="btn" data-close>Отмена</button></div>`,
-      (dlg) => {
-        $("[name=oppType]", dlg).onchange = (e) => {
-          const o = D.OPP_TYPES[e.target.value];
-          const el = $("#oppPlan");
-          el.style.display = o ? "" : "none";
-          el.textContent = o ? o.plan : "";
-        };
-        $("#mSave", dlg).onclick = () => {
-          const f = (n) => $(`[name=${n}]`, dlg).value;
-          if (!f("date")) return toast("Укажи дату");
-          const num = (n) => (f(n) === "" ? null : +f(n));
-          const games = [];
-          for (let i = 0; i < 5; i++) {
-            const a = f(`g${i}a`),
-              b = f(`g${i}b`);
-            if (a !== "" && b !== "") games.push([+a, +b]);
-          }
-          const rec = {
-            ...m,
-            id: m.id || uid(),
-            date: f("date"),
-            opp: f("opp"),
-            oppType: f("oppType"),
-            games,
-            min: +f("min"),
-            rpe: +f("rpe"),
-            goal1: f("goal1"),
-            goal2: f("goal2"),
-            goalHit: f("goalHit"),
-            winners: num("winners"),
-            ue: num("ue"),
-            forced: num("forced"),
-            tins: num("tins"),
-            ueFront: num("ueFront"),
-            ueMid: num("ueMid"),
-            ueBack: num("ueBack"),
-            good: f("good"),
-            bad: f("bad"),
-            reflect: D.REFLECT.match.map((_, i) => f("mr" + i)),
-          };
-          const i = S.matches.findIndex((x) => x.id === rec.id);
-          i >= 0 ? (S.matches[i] = rec) : S.matches.push(rec);
-          S.matches.sort((a, b) => a.date.localeCompare(b.date));
-          save();
-          dlg.close();
-          toast("Матч сохранён");
-          render();
-        };
-      },
-    );
-  }
-
   // ---------- goals ----------
   const goalRow = (g) => {
     const pct = g.target
@@ -1496,23 +1337,23 @@
         ? 100
         : 0;
     const daysLeft = g.deadline ? daysBetween(today(), g.deadline) : null;
-    return `<div class="list-item"><div class="spread"><div><b>${esc(g.title)}</b> <span class="chip ${g.kind === "process" ? "green" : g.kind === "outcome" ? "red" : "blue"}">${{ process: "процесс", performance: "результат", outcome: "итог" }[g.kind] || ""}</span></div>
-      <div class="row">${g.target ? `<button class="btn sm" data-gplus="${g.id}">+1</button>` : ""}<button class="btn sm ${g.done ? "green" : ""}" data-gdone="${g.id}">${g.done ? "✓ Выполнена" : "Готово"}</button><button class="btn sm ghost danger" data-gdel="${g.id}">✕</button></div></div>
-      ${g.target ? `<div class="bar mt"><i style="width:${pct}%"></i></div><div class="small muted">${g.current || 0} / ${g.target} ${esc(g.unit || "")}</div>` : ""}
-      <div class="small muted">${daysLeft != null ? (daysLeft >= 0 ? `Осталось ${daysLeft} ${plural(daysLeft, "день", "дня", "дней")}` : "Срок прошёл") : ""}${g.ifthen ? ` · План «если–то»: ${esc(g.ifthen)}` : ""}</div></div>`;
+    const when =
+      g.done || daysLeft == null
+        ? ""
+        : daysLeft >= 0
+          ? `ещё ${daysLeft} ${plural(daysLeft, "день", "дня", "дней")}`
+          : "срок прошёл";
+    return `<div class="list-item goal ${g.done ? "done" : ""}"><div class="spread"><div><b>${esc(g.title)}</b>${when ? ` <span class="small muted">· ${when}</span>` : ""}</div>
+      <div class="row">${g.target && !g.done ? `<button class="btn sm" data-gplus="${g.id}">+1</button>` : ""}<button class="btn sm ${g.done ? "green" : ""}" data-gdone="${g.id}">${g.done ? "✓" : "Готово"}</button><button class="btn sm ghost danger" data-gdel="${g.id}" aria-label="Удалить">✕</button></div></div>
+      ${g.target ? `<div class="bar mt"><i style="width:${pct}%"></i></div><div class="small muted">${g.current || 0} из ${g.target} ${esc(g.unit || "")}</div>` : ""}</div>`;
   };
-
-  V.goals =
-    () => `<div class="page-head"><div><h1>Цели</h1><p class="muted">Процесс → результат → итог. Контролируешь процесс.</p></div><button class="btn primary" id="addGoal">+ Новая цель</button></div>
-    <div class="card">${S.goals.length ? S.goals.map(goalRow).join("") : `<div class="empty">Целей нет. Примеры:<br>${D.GOAL_EXAMPLES.map((e) => `<span class="chip">${esc(e)}</span>`).join(" ")}</div>`}</div>`;
 
   function openGoalForm() {
     modal(
-      `<h2>Новая цель</h2><label>Формулировка (конкретно и измеримо)<input name="title" placeholder="${esc(pick(D.GOAL_EXAMPLES))}"></label>
-      <div class="grid g3"><label>Уровень<select name="kind"><option value="process">процесс</option><option value="performance">результат</option><option value="outcome">итог</option></select></label>
-      <label>Целевое число<input type="number" name="target" placeholder="напр. 12"></label><label>Единица<input name="unit" placeholder="тренировок"></label></div>
-      <label>Дедлайн<input type="date" name="deadline" value="${addDays(today(), 42)}"></label>
-      <label>План «если–то»<input name="ifthen" placeholder="Если вторник 19:00, то иду на корт на 30-минутное соло"></label>
+      `<h2>Новая цель</h2><label>Что хочешь сделать<input name="title" placeholder="${esc(pick(D.GOAL_EXAMPLES))}"></label>
+      <div class="grid g3 tight"><label>Сколько раз<input type="number" name="target" min="1" placeholder="12"></label><label>Чего<input name="unit" placeholder="тренировок"></label>
+      <label>До какого числа<input type="date" name="deadline" value="${addDays(today(), 42)}"></label></div>
+      <p class="small muted">Лучше всего работают цели на действия, которые ты контролируешь: «3 тренировки в неделю», а не «выиграть турнир».</p>
       <div class="row dlg-foot"><button class="btn primary" id="gSave">Сохранить</button><button class="btn" data-close>Отмена</button></div>`,
       (dlg) => {
         $("#gSave", dlg).onclick = () => {
@@ -1520,13 +1361,12 @@
           if (!f("title").trim()) return toast("Сформулируй цель");
           S.goals.push({
             id: uid(),
-            title: f("title"),
-            kind: f("kind"),
-            target: f("target") ? +f("target") : null,
+            title: f("title").trim(),
+            kind: "process",
+            target: +f("target") > 0 ? +f("target") : null,
             unit: f("unit"),
             current: 0,
             deadline: f("deadline"),
-            ifthen: f("ifthen"),
             done: false,
           });
           save();
@@ -1537,58 +1377,55 @@
     );
   }
 
-  // ---------- guide ----------
-  V.guide =
-    () => `<div class="page-head"><div><h1>Принципы</h1><p class="muted">Выжимка исследования и источники</p></div></div>
-    ${D.GUIDE.map((s, i) => `<details ${i === 0 ? "open" : ""}><summary>${esc(s.title)}</summary>${s.html}</details>`).join("")}
-    <details><summary>Источники</summary><ul class="small">${D.SOURCES.map(([t, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join("")}</ul></details>`;
-
-  // ---------- data ----------
-  V.data = () => `<div class="page-head"><h1>Данные и профиль</h1></div>
+  // ---------- «Настройки»: профиль, приложение, данные, принципы ----------
+  V.settings = () => `<div class="page-head"><h1>Настройки</h1></div>
     <div class="grid g2"><div class="card"><h3>Профиль</h3><label>Имя<input id="prName" value="${esc(S.profile.name)}"></label>
-      <label>Уровень игры (влияет на подбор упражнений и ориентиры)<select id="prLevel"><option value="1">Новичок</option><option value="2" ${S.profile.level === 2 ? "selected" : ""}>Средний</option><option value="3" ${S.profile.level === 3 ? "selected" : ""}>Продвинутый</option></select></label>
-      <label>Цель: тренировок в неделю<input id="prWeek" type="number" min="1" max="10" value="${S.profile.weeklyTarget}"></label><button class="btn primary" id="prSave">Сохранить</button></div>
-    <div class="card"><h3>Резервная копия</h3><p class="muted small">Данные хранятся только в этом браузере (localStorage). Делай экспорт, чтобы не потерять.</p>
-      <div class="row"><button class="btn" id="exp">⬇ Экспорт JSON</button><label class="btn" style="margin:0">⬆ Импорт<input type="file" id="imp" accept=".json" hidden></label><button class="btn danger" id="reset">Сбросить всё</button></div></div></div>
-    <div class="card mt"><h3>Приложение на телефоне</h3>
-      <p class="muted small">Установи сайт на главный экран — он откроется как приложение, без адресной строки, и будет работать на корте без интернета. Во время тренировки экран не гаснет, блоки объявляются голосом и вибрацией.</p>
-      ${
-        standalone()
-          ? `<p>Уже установлено.</p>`
-          : `<button class="btn primary install ${installEvt ? "show" : ""}" id="installBtn">Установить приложение</button>
-      <p class="small mt"><b>iPhone (Safari):</b> «Поделиться» → «На экран „Домой“».<br><b>Android (Chrome):</b> меню ⋮ → «Установить приложение» или кнопка выше.</p>`
-      }
-      <p class="muted small">Чтобы установить на телефон, сайт должен открываться по https (например, через GitHub Pages или Netlify). Данные хранятся в каждом браузере отдельно — перенести их с компьютера можно через экспорт и импорт.</p></div>`;
-
+      <div class="grid g2 tight"><label>Уровень игры<select id="prLevel"><option value="1">Новичок</option><option value="2" ${S.profile.level === 2 ? "selected" : ""}>Средний</option><option value="3" ${S.profile.level === 3 ? "selected" : ""}>Продвинутый</option></select></label>
+      <label>Тренировок в неделю<input id="prWeek" type="number" min="1" max="10" value="${S.profile.weeklyTarget}"></label></div>
+      <button class="btn primary" id="prSave">Сохранить</button></div>
+    <div class="card"><h3>Приложение на телефоне</h3>${
+      standalone()
+        ? `<p>Уже установлено.</p>`
+        : `<button class="btn primary install ${installEvt ? "show" : ""}" id="installBtn">Установить приложение</button>
+      <p class="small"><b>iPhone (Safari):</b> «Поделиться» → «На экран „Домой“».<br><b>Android (Chrome):</b> меню ⋮ → «Установить приложение».</p>`
+    }<p class="muted small">Работает на корте без интернета, экран не гаснет во время тренировки.</p></div></div>
+    <div class="card mt"><h3>Данные</h3><p class="muted small">Хранятся только в этом браузере. Сохрани копию, чтобы не потерять или перенести на другое устройство.</p>
+      <div class="row"><button class="btn" id="exp">Сохранить копию</button><label class="btn" style="margin:0">Загрузить копию<input type="file" id="imp" accept=".json,application/json" hidden></label><button class="btn ghost danger" id="reset">Удалить всё</button></div></div>
+    <h2 class="sec">Принципы тренировок</h2>
+    ${D.GUIDE.map((s) => `<details><summary>${esc(s.title)}</summary>${s.html}</details>`).join("")}
+    <details><summary>Источники</summary><ul class="small">${D.SOURCES.map(([t, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join("")}</ul></details>`;
   // ---------- router & events ----------
-  // 5 разделов вместо 10 вкладок; внутри раздела — переключатель подвкладок
+  // 3 экрана + настройки; старые адреса ведут на новые места
   const GROUPS = {
-    home: [["dashboard", "Главная"]],
+    today: [["today", "Сегодня"]],
     train: [
       ["plan", "План"],
       ["ghost", "Гостинг"],
       ["drills", "Упражнения"],
     ],
-    diary: [
-      ["log", "Тренировки"],
-      ["matches", "Матчи"],
-    ],
-    progress: [
-      ["skills", "Навыки"],
-      ["goals", "Цели"],
-    ],
-    more: [
-      ["guide", "Принципы"],
-      ["data", "Данные"],
-    ],
+    progress: [["progress", "Прогресс"]],
+    settings: [["settings", "Настройки"]],
+  };
+  const ALIAS = {
+    dashboard: "today",
+    log: "progress",
+    skills: "progress",
+    goals: "progress",
+    matches: "progress",
+    guide: "settings",
+    data: "settings",
   };
   const groupOf = (tab) =>
     Object.keys(GROUPS).find((g) => GROUPS[g].some(([t]) => t === tab));
   const lastInGroup = {};
 
   function render() {
-    let tab = (location.hash || "#dashboard").slice(1).split("?")[0];
-    if (!V[tab]) tab = "dashboard";
+    let tab = (location.hash || "#today").slice(1).split("?")[0];
+    if (ALIAS[tab]) {
+      tab = ALIAS[tab];
+      history.replaceState(null, "", "#" + tab);
+    }
+    if (!V[tab]) tab = "today";
     const g = groupOf(tab);
     lastInGroup[g] = tab;
     const items = GROUPS[g];
@@ -1640,7 +1477,8 @@
       startBlock(0, true);
       keepAwake(true);
       startTicker();
-      render();
+      if (location.hash !== "#plan") location.hash = "#plan";
+      else render();
     });
     on("#tPause", "click", togglePause);
     on("#tNext", "click", () => {
@@ -1769,6 +1607,9 @@
       const h = (S.ratings[id] = S.ratings[id] || []);
       if (h.length && h[h.length - 1].date === today()) h[h.length - 1].v = v;
       else h.push({ date: today(), v });
+      // слабые места изменились — автоматический план на сегодня соберётся заново
+      if (S.plan && !S.plan.running && S.plan.focusSel === "auto")
+        S.plan.created = "";
       save();
       // обновляем на месте, без перерисовки страницы — ничего не скачет
       $$(`[data-rate="${id}"]`).forEach((el) =>
@@ -1834,30 +1675,9 @@
       render();
     }
     bindScores();
-    // matches
-    on("#addMatch", "click", () => openMatchForm());
-    on("[data-edit-m]", "click", (e) =>
-      openMatchForm(
-        S.matches.find((m) => m.id === e.currentTarget.dataset.editM),
-      ),
-    );
-    on("[data-del-m]", "click", (e) => {
-      if (confirm("Удалить матч?")) {
-        S.matches = S.matches.filter(
-          (m) => m.id !== e.currentTarget.dataset.delM,
-        );
-        save();
-        render();
-      }
-    });
-    on("[data-train]", "click", (e) => {
-      S.plan = generatePlan({
-        minutes: 45,
-        mode: "solo",
-        focus: e.currentTarget.dataset.train,
-      });
-      save();
-      location.hash = "#plan";
+    on("#showAll", "click", () => {
+      V.progress.all = true;
+      render();
     });
     // goals
     on("#addGoal", "click", openGoalForm);
@@ -1887,7 +1707,12 @@
     on("#prSave", "click", () => {
       S.profile.name = $("#prName").value;
       S.profile.level = +$("#prLevel").value;
-      S.profile.weeklyTarget = +$("#prWeek").value || 3;
+      S.profile.weeklyTarget = Math.min(
+        14,
+        Math.max(1, +$("#prWeek").value || 3),
+      );
+      // уровень влияет на подбор упражнений — план на сегодня пересоберётся
+      if (S.plan && !S.plan.running) S.plan.created = "";
       save();
       toast("Профиль сохранён");
     });

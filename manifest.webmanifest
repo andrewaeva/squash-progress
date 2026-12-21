@@ -3,7 +3,7 @@
   "short_name": "Squash",
   "description": "Тренировки, упражнения, разбор матчей и прогресс в сквоше",
   "lang": "ru",
-  "start_url": "./#dashboard",
+  "start_url": "./#today",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
