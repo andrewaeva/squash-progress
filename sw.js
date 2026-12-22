@@ -1,15 +1,15 @@
 /* Офлайн-кэш: сайт открывается на корте без интернета.
-   Стратегия: отдать из кэша сразу, параллельно обновить кэш из сети. При изменении файлов меняй VERSION. */
-const VERSION = "squash-v9";
+   Стратегия: отдать из кэша сразу, параллельно обновить кэш из сети. При изменении файлов меняй VERSION и ?v= здесь и в index.html, иначе новый код встретится со старыми стилями. */
+const VERSION = "squash-v10";
 const FILES = [
   "./",
   "index.html",
-  "styles.css",
-  "mobile.css",
-  "data.js",
-  "drills.js",
-  "guide.js",
-  "app.js",
+  "styles.css?v=10",
+  "mobile.css?v=10",
+  "data.js?v=10",
+  "drills.js?v=10",
+  "guide.js?v=10",
+  "app.js?v=10",
   "manifest.webmanifest",
   "icon-192.png",
   "icon-512.png",
@@ -49,7 +49,10 @@ self.addEventListener("fetch", (e) => {
     return;
   e.respondWith(
     caches.open(VERSION).then(async (cache) => {
-      const cached = await cache.match(e.request, { ignoreSearch: true });
+      // у стилей и скриптов ?v= значим: иначе новая страница получит старые файлы
+      const cached = await cache.match(e.request, {
+        ignoreSearch: e.request.mode === "navigate",
+      });
       const network = fetch(e.request, { cache: "no-cache" })
         .then((res) => {
           if (res.ok) cache.put(e.request, res.clone());

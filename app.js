@@ -309,7 +309,7 @@
       g += `<line x1="${c}" y1="${c}" x2="${x}" y2="${y}" stroke="var(--line)"/><text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle">${esc(it.short || it.name)}</text>`;
     });
     const poly = items.map((it, i) => pt(i, it.v || 0).join(",")).join(" ");
-    return `<svg viewBox="0 0 ${size} ${size}" width="100%" style="max-width:${size + 60}px">${g}<polygon points="${poly}" fill="rgba(245,197,24,.25)" stroke="var(--accent)" stroke-width="2"/></svg>`;
+    return `<svg viewBox="0 0 ${size} ${size}" width="100%" style="max-width:${size + 60}px">${g}<polygon points="${poly}" class="radar-fill"/></svg>`;
   };
 
   // ---------- plan generator ----------
@@ -873,12 +873,12 @@
     const act = ghostActive(c);
     const p = GHOST_PTS[pt];
     return `<svg class="gcourt" viewBox="0 0 200 260" aria-hidden="true">
-      <rect x="2" y="2" width="196" height="256" rx="4" class="gc-line"/>
+      <rect x="2" y="2" width="196" height="256" class="gc-line"/><path d="M0 3H200" stroke="#e5322b" stroke-width="6"/>
       <line x1="2" y1="145" x2="198" y2="145" class="gc-line"/>
       <line x1="100" y1="145" x2="100" y2="258" class="gc-line"/>
       <rect x="2" y="145" width="50" height="43" class="gc-line"/>
       <rect x="148" y="145" width="50" height="43" class="gc-line"/>
-      <text x="100" y="16" class="gc-wall">передняя стена</text>
+      <text x="100" y="20" class="gc-wall">передняя стена</text>
       <line id="gRay" x1="100" y1="145" x2="${p ? p.x : 100}" y2="${p ? p.y : 145}" class="gc-ray" style="${p ? "" : "display:none"}"/>
       <circle cx="100" cy="145" r="7" class="gc-t"/>
       ${act
@@ -955,14 +955,43 @@
   };
 
   // ---------- визуальные элементы ----------
-  // кольцо прогресса (SVG): pct 0..1
-  const ring = (pct, inner, size = 96, stroke = 9) => {
-    const r = (size - stroke) / 2,
-      c = 2 * Math.PI * r,
-      off = c * (1 - Math.min(1, Math.max(0, pct)));
-    return `<div class="ring" style="width:${size}px;height:${size}px"><svg viewBox="0 0 ${size} ${size}"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd84d"/><stop offset="1" stop-color="#ff9f43"/></linearGradient></defs>
-      <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="${stroke}"/>
-      <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="url(#rg)" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg><div class="ring-in">${inner}</div></div>`;
+  // Схема корта в реальных пропорциях (6,4 × 9,75 м) с траекторией удара: стена сверху.
+  // Точки: откуда бьём → касания стен → куда мяч должен прийти.
+  const SHOTS = {
+    drive: [[58, 236], [24, 3], [17, 284]],
+    cross: [[46, 232], [112, 3], [183, 272]],
+    volley: [[70, 168], [30, 3], [17, 250]],
+    drop: [[52, 104], [22, 3], [16, 34]],
+    boast: [[34, 262], [3, 222], [150, 3], [183, 44]],
+    lob: [[34, 58], [92, 3], [182, 288]],
+    serve: [[30, 196], [104, 3], [180, 264]],
+    return: [[30, 262], [20, 3], [16, 288]],
+  };
+  const courtMap = (focus) => {
+    const mirror = (pts) => pts.map(([x, y]) => [200 - x, y]);
+    let seen = 0;
+    const shots = focus
+      .slice(0, 2)
+      .map((id) => {
+        // без удара (передвижение, тактика…) — лучи от T к углам
+        if (!SHOTS[id])
+          return [[30, 40], [170, 40], [38, 262], [162, 262]]
+            .map(([x, y]) => `<path class="ray" d="M100 172L${x} ${y}"/><circle class="hit" cx="${x}" cy="${y}" r="4.5"/>`)
+            .join("") + `<circle class="hit" cx="100" cy="172" r="6"/>`;
+        const pts = seen++ ? mirror(SHOTS[id]) : SHOTS[id];
+        const [x0, y0] = pts[0],
+          [x, y] = pts[pts.length - 1];
+        const zx = Math.min(148, Math.max(2, x - 25)),
+          zy = Math.min(253, Math.max(2, y - 25));
+        return `<rect class="zone" x="${zx}" y="${zy}" width="50" height="50"/>
+          <path class="shot" pathLength="1" d="M${pts.map((p) => p.join(" ")).join("L")}"/>
+          <circle class="hit" cx="${x0}" cy="${y0}" r="6"/>
+          <g class="land"><circle class="b" cx="${x}" cy="${y}" r="11"/><circle class="d" cx="${x - 2.8}" cy="${y + 2.6}" r="2.1"/><circle class="d" cx="${x + 2.8}" cy="${y - 2.6}" r="2.1"/></g>`;
+      })
+      .join("");
+    return `<svg class="cmap" viewBox="-2 -4 204 312" role="img" aria-label="Схема корта: ${esc(focus.map((id) => skillName(id)).join(", "))}">
+      <path class="ln" d="M1 0V304H199V0M1 172H199M100 172V304M1 222H51V172M199 222H149V172"/>
+      ${shots}<path class="wall" d="M-2 0H202"/></svg>`;
   };
   // дни текущей недели: тренировался ли
   const weekDays = () => {
@@ -971,26 +1000,18 @@
     return ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
       .map((n, i) => {
         const d = addDays(mon, i);
-        const cls = done.has(d)
-          ? "on"
-          : d === today()
-            ? "now"
-            : d > today()
-              ? "future"
-              : "";
+        const cls = `${done.has(d) ? "on" : ""} ${d === today() ? "today" : ""}`;
         return `<div class="wd ${cls}"><i></i><span>${n}</span></div>`;
       })
       .join("");
   };
-  const ICON = {
-    ghost: `<svg viewBox="0 0 24 24"><path d="M13 4a2 2 0 1 0 0 .01M8 21l3-6 3 2v5M11 15l-1-5 4-2 3 3 3 1M10 10l-3 1-2 3"/></svg>`,
-    plus: `<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`,
-    star: `<svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>`,
-    flag: `<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>`,
-    play: `<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>`,
+  const PLAY = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>`;
+  const link = (title, sub, attrs) => {
+    const tag = attrs.startsWith("href") ? "a" : "button";
+    return `<${tag} class="link" ${attrs}><span><b>${title}</b><span>${sub}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></${tag}>`;
   };
-  const tile = (icon, title, sub, attrs, cls = "") =>
-    `<${attrs.startsWith("href") ? "a" : "button"} class="card tile ${cls}" ${attrs}><span class="tile-ic">${ICON[icon]}</span><span class="tile-t"><b>${title}</b><span>${sub}</span></span><span class="tile-go">›</span></${attrs.startsWith("href") ? "a" : "button"}>`;
+  const weekHead = (count, target) =>
+    `<div class="week-head"><h2>Неделя</h2><span class="muted">${count >= target ? `Цель выполнена: ${count} из ${target}` : `${count} из ${target} ${plural(target, "тренировки", "тренировок", "тренировок")}`}</span></div>`;
 
   V.today = () => {
     const wk = weeklyLoads(1)[0];
@@ -1003,46 +1024,46 @@
     const tip = D.TIPS[Math.floor(Date.now() / dayMs) % D.TIPS.length];
     const target = S.profile.weeklyTarget;
     const doneToday = S.sessions.some((x) => x.date === today());
-    const hour = new Date().getHours();
-    const hello =
-      hour < 5
-        ? "Доброй ночи"
-        : hour < 12
-          ? "Доброе утро"
-          : hour < 18
-            ? "Добрый день"
-            : "Добрый вечер";
+    const date = new Date().toLocaleDateString("ru-RU", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    });
     return `
-      <section class="hero">
-        <div class="hero-text">
-          <p class="eyebrow">${((d) => d[0].toUpperCase() + d.slice(1))(new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" }))}</p>
-          <h1>${hello}${S.profile.name ? ",<br>" + esc(S.profile.name) : ""}</h1>
-          <p class="muted">${wk.count >= target ? "Недельная цель выполнена 🔥" : `Ещё ${target - wk.count} ${plural(target - wk.count, "тренировка", "тренировки", "тренировок")} до цели недели`}${streak > 1 ? ` · серия ${streak} ${plural(streak, "неделя", "недели", "недель")}` : ""}</p>
+      <div class="today-grid">
+        <section class="floor">
+          <div class="floor-text">
+            <p class="floor-date">${S.profile.name ? esc(S.profile.name) + ", " + date : date[0].toUpperCase() + date.slice(1)}</p>
+            <h1><b>${p.minutes}</b>${plural(p.minutes, "минута", "минуты", "минут")} ${p.mode === "solo" ? "соло" : "в паре"}</h1>
+            <p class="floor-focus">${p.focus.map((id) => `<span>${esc(skillName(id))}</span>`).join("")}</p>
+            ${p.note ? `<p class="floor-note">${esc(p.note)}</p>` : doneToday && !p.running ? `<p class="floor-note">Сегодня тренировка уже была</p>` : ""}
+          </div>
+          ${courtMap(p.focus)}
+          ${
+            p.running
+              ? `<a class="btn big-cta" href="#plan">Вернуться к тренировке</a>`
+              : `<button class="btn big-cta" id="pStart">${PLAY} Начать тренировку</button>`
+          }
+        </section>
+        <div>
+          ${weekHead(wk.count, target)}
+          <div class="week">${weekDays()}</div>
+          ${streak > 1 ? `<p class="muted small mt">${streak} ${plural(streak, "неделя", "недели", "недель")} подряд с тренировками</p>` : ""}
+          <section class="plan-list">
+            <h2>План</h2>
+            <div class="strip" aria-hidden="true">${p.blocks.map((b) => `<i class="k-${b.kind}" style="flex-grow:${b.min}"></i>`).join("")}</div>
+            <ol>${p.blocks.map((b) => `<li><b>${b.min}′</b><span>${esc(b.title)}</span></li>`).join("")}</ol>
+            ${p.running ? "" : `<div class="plan-alt"><button class="btn ghost sm" id="pRegen">Другой вариант</button><a class="btn ghost sm" href="#plan">Настроить</a></div>`}
+          </section>
         </div>
-        ${ring(wk.count / target, `<b>${wk.count}</b><span>из ${target}</span>`)}
-      </section>
-      <div class="week">${weekDays()}</div>
-
-      <div class="card plan-card">
-        <div class="plan-top"><span class="pill">${doneToday && !p.running ? "✓ Сегодня уже была тренировка" : "План на сегодня"}</span><span class="muted small">${p.mode === "solo" ? "соло" : "в паре"}</span></div>
-        <div class="plan-title"><span class="plan-min">${p.minutes}<small>мин</small></span><span>${p.focus.map((id) => esc(skillName(id))).join(" + ")}</span></div>
-        ${p.note ? `<p class="small" style="color:var(--accent)">${esc(p.note)}</p>` : ""}
-        <ol class="timeline">${p.blocks.map((b) => `<li class="k-${b.kind}"><span>${esc(b.title)}</span><span class="muted">${b.min}′</span></li>`).join("")}</ol>
-        ${
-          p.running
-            ? `<a class="btn primary big-cta" href="#plan">Вернуться к тренировке</a>`
-            : `<button class="btn primary big-cta" id="pStart">${ICON.play} Начать тренировку</button>
-        <div class="plan-alt"><button class="btn ghost sm" id="pRegen">↻ Другой вариант</button><a class="btn ghost sm" href="#plan">Настроить</a></div>`
-        }
       </div>
-
-      <div class="tiles">
-        ${tile("ghost", "Гостинг с голосом", "Передвижение, 5–10 мин", 'href="#ghost"')}
-        ${tile("plus", "Записать тренировку", "Если занимался без таймера", 'id="dashLog"')}
-        ${rated < 4 ? tile("star", "Оцени навыки", "План подстроится под слабые места", 'href="#progress"', "hl") : ""}
+      <div class="links">
+        ${rated < 4 ? link("Оцени навыки", "План подстроится под слабые места", 'href="#progress"') : ""}
+        ${link("Гостинг с голосом", "Передвижение, 5–10 минут", 'href="#ghost"')}
+        ${link("Записать тренировку", "Если занимался без таймера", 'id="dashLog"')}
       </div>
-      ${goal ? `<div class="card mt"><h3>Цель</h3>${goalRow(goal)}</div>` : ""}
-      <div class="tip mt small"><b>Совет дня.</b> ${esc(tip)}</div>`;
+      ${goal ? `<h2 class="sec">Цель</h2><div class="card">${goalRow(goal)}</div>` : ""}
+      <p class="tip small" style="margin-top:32px"><b>Совет дня.</b> ${esc(tip)}</p>`;
   };
   V.ghost = () => {
     if (S.ghostRun) return ghostRunView();
@@ -1144,7 +1165,7 @@
     const s = leftSec();
     const score = t.scores[b.id] ?? 0;
     const voiceOn = S.profile.voice !== false;
-    return `<div class="court">
+    return `<div class="court k-${b.kind}">
       <div class="court-top"><span>Блок ${t.i + 1} из ${p.blocks.length}</span>
         <button class="btn sm ghost" id="tVoice" aria-label="Голос">${voiceOn ? "Голос: вкл" : "Голос: выкл"}</button></div>
       <div class="court-bar"><i id="tBar" style="width:${100 * (1 - s / (b.min * 60))}%"></i></div>
@@ -1308,15 +1329,14 @@
     const list = [...S.sessions].reverse();
     const shown = V.progress.all ? list : list.slice(0, 8);
     return `<div class="page-head"><div><h1>Прогресс</h1></div><button class="btn primary" id="addSession">+ Записать тренировку</button></div>
-      <div class="card stats-hero">
-        ${ring(wk.count / S.profile.weeklyTarget, `<b>${wk.count}</b><span>из ${S.profile.weeklyTarget}</span>`, 84, 8)}
+      <div class="card stats">
         <div class="stats-list">
-          <div><b>${wk.min}</b><span>минут на этой неделе</span></div>
+          <div><b>${wk.min}</b><span>${plural(wk.min, "минута", "минуты", "минут")} на этой неделе</span></div>
           <div><b>${streak}</b><span>${plural(streak, "неделя", "недели", "недель")} подряд</span></div>
           <div><b>${S.sessions.length}</b><span>${plural(S.sessions.length, "тренировка", "тренировки", "тренировок")} всего</span></div>
         </div>
+        <div>${weekHead(wk.count, S.profile.weeklyTarget)}<div class="week">${weekDays()}</div></div>
       </div>
-      <div class="week mt">${weekDays()}</div>
 
       <h2 class="sec">Навыки</h2>
       <div class="grid g2">
