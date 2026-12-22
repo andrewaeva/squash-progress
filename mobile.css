@@ -163,6 +163,35 @@ body {
   background: #e3e9e7;
 }
 
+/* телефон боком: всё важное помещается без прокрутки, кнопки всегда под рукой */
+@media (max-height: 480px) {
+  .court {
+    gap: 6px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-bottom: 0;
+  }
+  .court-title {
+    margin-top: 0;
+    font-size: 22px;
+  }
+  .court-clock {
+    font-size: 84px;
+  }
+  .court-ctrl {
+    position: sticky;
+    bottom: 0;
+    padding: 6px 0 max(8px, env(safe-area-inset-bottom));
+    background: var(--phase);
+  }
+  .btn.big,
+  .cbtn {
+    min-height: 52px;
+  }
+  .cval {
+    font-size: 38px;
+  }
+}
+
 /* ===== Гостинг ===== */
 .gcourt {
   display: block;
@@ -233,7 +262,15 @@ body {
   white-space: nowrap;
 }
 .court-clock.gclock {
-  font-size: clamp(68px, 19vw, 130px);
+  font-size: clamp(60px, min(19vw, 22vh), 130px);
+}
+@media (max-height: 480px) {
+  .ghost-run .gcourt {
+    max-width: 150px;
+  }
+  .gbig {
+    font-size: 40px;
+  }
 }
 .gstats {
   display: grid;
@@ -418,6 +455,9 @@ body {
     padding: 12px 16px max(12px, env(safe-area-inset-bottom));
     display: grid;
     grid-template-columns: 2fr 1fr;
+  }
+  #sDrop {
+    grid-column: 1 / -1;
   }
   .dlg-x {
     margin: -4px -4px 0 8px;

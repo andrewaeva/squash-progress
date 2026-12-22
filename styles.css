@@ -281,6 +281,7 @@ details {
   gap: 12px;
 }
 .list-item {
+  overflow-wrap: anywhere; /* длинная ссылка в заметке не растягивает страницу */
   padding: 14px 0;
   border-bottom: 1px solid var(--line);
 }
@@ -479,7 +480,8 @@ input[type="checkbox"] {
 }
 .chips-select .chip {
   padding: 8px 12px;
-  font-size: 15px;
+  border: 0;
+  font: 500 15px/1.5 var(--body);
   cursor: pointer;
 }
 .stepper {
@@ -594,6 +596,7 @@ svg text {
   min-width: 0;
 }
 .floor-date {
+  overflow-wrap: anywhere;
   color: var(--muted);
 }
 .floor h1 {
@@ -895,6 +898,26 @@ svg text {
   font-family: var(--body);
   margin-top: 3px;
 }
+.drill-card svg {
+  display: block;
+  max-width: 440px;
+}
+.drill-card .ref {
+  fill: var(--accent2);
+  stroke: var(--panel);
+  stroke-width: 5px;
+  paint-order: stroke;
+}
+.drill-card .spread {
+  flex-wrap: wrap;
+}
+.score-in {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.score-in input {
+  width: 84px;
+}
 .drill-card .metric {
   margin: 12px 0;
   padding: 12px 0;
@@ -938,6 +961,11 @@ svg text {
 .rec-v > b {
   font: 600 22px/1.2 var(--body);
 }
+/* кнопки в строке не сжимаются и не встают друг под друга из-за длинного текста */
+.list-item .spread .row {
+  flex: none;
+  flex-wrap: nowrap;
+}
 .goal.done b {
   color: var(--muted);
   text-decoration: line-through;
@@ -960,9 +988,12 @@ svg text {
   width: 36px;
   height: 36px;
   margin-right: 5px;
+  padding: 0;
+  border: 0;
   border-radius: 8px;
   background: var(--panel2);
-  font-weight: 700;
+  color: var(--text);
+  font: 700 17px/1 var(--body);
   cursor: pointer;
 }
 .lvl:hover {
@@ -1024,6 +1055,7 @@ dialog::backdrop {
   bottom: 24px;
   left: 50%;
   z-index: 80;
+  width: max-content;
   max-width: calc(100vw - 32px);
   padding: 12px 20px;
   border-radius: 8px;
@@ -1041,6 +1073,11 @@ dialog::backdrop {
 #toast.show {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+/* в окне сообщение сверху: снизу оно закрывало бы кнопку «Сохранить» */
+dialog #toast {
+  top: max(16px, env(safe-area-inset-top));
+  bottom: auto;
 }
 #updBar {
   position: fixed;

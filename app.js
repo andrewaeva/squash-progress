@@ -66,6 +66,9 @@
         : c;
   };
 
+  const ruNum = (n) => String(n).replace(".", ","); // 3.2 → 3,2
+  const nCalls = (n) => `${n} ${plural(n, "команда", "команды", "команд")}`;
+
   // ---------- state ----------
   const blank = () => ({
     profile: { level: 1, weeklyTarget: 3, name: "" },
@@ -78,18 +81,122 @@
     plan: null,
   });
   // приводим данные (из хранилища или импорта) к ожидаемой форме, чтобы неполный файл ничего не ломал
+  const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  const okDate = (d) =>
+    typeof d === "string" &&
+    /^\d{4}-\d\d-\d\d$/.test(d) &&
+    !isNaN(parseD(d));
+  const isNum = (x) => x !== null && x !== "" && Number.isFinite(+x);
+  const toNum = (x, def = 0) => (isNum(x) ? +x : def);
+  const cleanId = (x) => String(x ?? "").replace(/[^\w-]/g, "") || uid();
+  const strs = (a) =>
+    Array.isArray(a) ? a.filter((x) => typeof x === "string") : [];
+  const objs = (a) => (Array.isArray(a) ? a.filter(isObj) : []);
+  const normPlan = (p) => {
+    if (!isObj(p)) return null;
+    const blocks = objs(p.blocks)
+      .filter((b) => +b.min > 0)
+      .map((b) => ({
+        ...b,
+        id: cleanId(b.id),
+        kind: ["warm", "main", "game", "cool"].includes(b.kind)
+          ? b.kind
+          : "main",
+        title: String(b.title ?? "Блок"),
+        min: +b.min,
+      }));
+    if (!blocks.length) return null;
+    return {
+      ...p,
+      blocks,
+      minutes: toNum(
+        p.minutes,
+        blocks.reduce((sum, b) => sum + b.min, 0),
+      ),
+      mode: p.mode === "pair" ? "pair" : "solo",
+      focus: strs(p.focus),
+      cue: String(p.cue ?? ""),
+      running: !!p.running,
+    };
+  };
   const normalize = (raw) => {
-    const b = blank();
-    const o = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-    const S2 = Object.assign(b, o);
-    S2.profile = Object.assign(blank().profile, o.profile || {});
-    if (!(S2.profile.weeklyTarget > 0)) S2.profile.weeklyTarget = 3;
-    if (![1, 2, 3].includes(S2.profile.level)) S2.profile.level = 1;
-    for (const k of ["sessions", "matches", "goals"])
-      if (!Array.isArray(S2[k])) S2[k] = [];
-    for (const k of ["ratings", "scores", "tech"])
-      if (!S2[k] || typeof S2[k] !== "object" || Array.isArray(S2[k]))
-        S2[k] = {};
+    const o = isObj(raw) ? raw : {};
+    const S2 = Object.assign(blank(), o);
+    const pr = isObj(o.profile) ? o.profile : {};
+    S2.profile = {
+      ...blank().profile,
+      ...pr,
+      name: String(pr.name ?? "").trim(),
+      level: [1, 2, 3].includes(+pr.level) ? +pr.level : 1,
+      weeklyTarget: Math.min(
+        14,
+        Math.max(1, Math.round(toNum(pr.weeklyTarget)) || 3),
+      ),
+    };
+    S2.sessions = objs(o.sessions)
+      .filter((x) => okDate(x.date))
+      .map((x) => ({
+        ...x,
+        id: cleanId(x.id),
+        type: String(x.type || "solo"),
+        min: Math.max(0, toNum(x.min)),
+        skills: strs(x.skills),
+        notes: String(x.notes ?? ""),
+        scores: objs(x.scores),
+      }));
+    S2.matches = objs(o.matches).filter((x) => okDate(x.date));
+    S2.goals = objs(o.goals).map((g) => ({
+      ...g,
+      id: cleanId(g.id),
+      title: String(g.title ?? "Цель"),
+      unit: String(g.unit ?? ""),
+      target: +g.target > 0 ? +g.target : null,
+      current: Math.max(0, toNum(g.current)),
+      deadline: okDate(g.deadline) ? g.deadline : "",
+      done: !!g.done,
+    }));
+    const series = (src, ok) =>
+      Object.fromEntries(
+        Object.entries(isObj(src) ? src : {})
+          .map(([k, h]) => [
+            k,
+            objs(h)
+              .filter((x) => isNum(x.v) && ok(+x.v))
+              .map((x) => ({ ...x, v: +x.v })),
+          ])
+          .filter(([, h]) => h.length),
+      );
+    S2.ratings = series(o.ratings, (v) => [1, 2, 3, 4, 5].includes(v));
+    S2.scores = series(o.scores, () => true);
+    S2.tech = isObj(o.tech) ? o.tech : {};
+    S2.plan = normPlan(o.plan);
+    const t = o.timer;
+    S2.timer =
+      S2.plan?.running &&
+      isObj(t) &&
+      S2.plan.blocks[t.i] &&
+      isNum(t.running ? t.endsAt : t.leftMs)
+        ? { ...t, scores: isObj(t.scores) ? t.scores : {} }
+        : null;
+    const r = o.ghostRun;
+    S2.ghostRun =
+      isObj(r) &&
+      ["ready", "work", "rest", "done"].includes(r.phase) &&
+      (r.phase === "done" || isNum(r.running ? r.endsAt : r.leftMs))
+        ? {
+            ...r,
+            calls: toNum(r.calls),
+            set: toNum(r.set),
+            spentMs: toNum(r.spentMs),
+          }
+        : null;
+    const c = o.ghostCfg;
+    if (
+      !isObj(c) ||
+      !["sets", "work", "rest", "interval"].every((k) => +c[k] > 0)
+    )
+      delete S2.ghostCfg;
+    S2.ghostLog = objs(o.ghostLog).filter((x) => okDate(x.date));
     return S2;
   };
   let S;
@@ -98,10 +205,19 @@
   } catch {
     S = blank();
   }
-  const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+  const save = () => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(S));
+    } catch {
+      toast("Не удалось сохранить: в браузере нет места или закрыт доступ");
+    }
+  };
 
   const toast = (msg) => {
     const t = $("#toast");
+    // открытое окно лежит поверх всей страницы — показываем сообщение внутри него
+    const dlg = $("#modal");
+    (dlg.open ? dlg : document.body).append(t);
     t.textContent = msg;
     t.classList.add("show");
     clearTimeout(toast._t);
@@ -113,7 +229,7 @@
     // крестик идёт первым: на него падает фокус, и клавиатура телефона не выскакивает сама
     $("#modalBody").innerHTML =
       `<button class="dlg-x" data-close aria-label="Закрыть">✕</button>` + html;
-    dlg.showModal();
+    if (!dlg.open) dlg.showModal();
     $$("[data-close]", dlg).forEach((b) => (b.onclick = () => dlg.close()));
     numericKeyboards(dlg);
     // поля со счётчиком: − значение +
@@ -134,6 +250,16 @@
       wrap.append(mk("−", -1), inp, mk("+", 1));
     });
     onMount && onMount(dlg);
+  };
+  // тренировка закончилась, пока открыто другое окно, — форма записи дождётся его закрытия
+  const whenDialogFree = (fn) => {
+    const dlg = $("#modal");
+    if (!dlg.open) return fn();
+    dlg.addEventListener(
+      "close",
+      () => setTimeout(() => whenDialogFree(fn), 60),
+      { once: true },
+    );
   };
   // цифровая клавиатура на телефоне для числовых полей
   const numericKeyboards = (root) =>
@@ -196,15 +322,10 @@
     return { a, b, known, win: known && a > b, loss: known && b > a };
   };
   const weakestSkills = (n = 2, pool = D.SKILLS) => {
-    const rated = pool.map((s) => ({ s, v: curRating(s.id) || 0 }));
-    // нерейтингованные считаем «неизвестными» — в конец, если есть оценённые
-    const anyRated = rated.some((x) => x.v > 0);
+    // навык без оценки считаем средним (3): слабые идут раньше него, сильные — позже
+    const rated = pool.map((s) => ({ s, v: curRating(s.id) || 3 }));
     return rated
-      .sort(
-        (a, b) =>
-          (anyRated ? (a.v || 99) - (b.v || 99) : 0) ||
-          (a.s.prio || 9) - (b.s.prio || 9),
-      )
+      .sort((a, b) => a.v - b.v || (a.s.prio || 9) - (b.s.prio || 9))
       .slice(0, n)
       .map((x) => x.s);
   };
@@ -221,7 +342,13 @@
     // Challenge Point (Guadagnoli & Lee): 2 последних результата ≥ ориентира уровня → усложняй
     const b = benchFor(d);
     const l = lastScores(d.id, 2);
-    return b != null && l.length >= 2 && l.every((x) => x.v >= b);
+    // норма 0 — «пока не ждём результата»: выполнить её нельзя (кроме счёта, который бывает отрицательным)
+    return (
+      b != null &&
+      (b > 0 || !!d.metric.signed) &&
+      l.length >= 2 &&
+      l.every((x) => x.v >= b)
+    );
   };
   const struggling = (d) => {
     // 2 последних результата < 50% ориентира → упрости
@@ -257,8 +384,10 @@
   ) => {
     if (pts.length < 2)
       return `<div class="empty small">Нужно минимум 2 записи для графика</div>`;
-    const lo = min ?? Math.min(...pts.map((p) => p.v)),
-      hi = max ?? Math.max(...pts.map((p) => p.v));
+    // линия цели тоже должна попасть в график
+    const vals = pts.map((p) => p.v).concat(ref ?? []);
+    const lo = min ?? Math.min(...vals),
+      hi = max ?? Math.max(...vals);
     const rng = hi - lo || 1;
     const X = (i) => 20 + (i / (pts.length - 1)) * (w - 40);
     const Y = (v) => 10 + (1 - (v - lo) / rng) * (h - 20);
@@ -267,9 +396,14 @@
       .join("");
     const refLine =
       ref != null
-        ? `<line x1="20" x2="${w - 20}" y1="${Y(ref)}" y2="${Y(ref)}" stroke="var(--accent2)" stroke-dasharray="4 4"/><text x="${w - 22}" y="${Y(ref) - 4}" text-anchor="end">цель ${ref}</text>`
+        ? `<line x1="20" x2="${w - 20}" y1="${Y(ref)}" y2="${Y(ref)}" stroke="var(--accent2)" stroke-dasharray="4 4"/>`
         : "";
-    return `<svg viewBox="0 0 ${w} ${h + 18}" width="100%">${refLine}<path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>${pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.v)}" r="3.5" fill="var(--accent)"><title>${esc(p.l)}: ${p.v}</title></circle>`).join("")}<text x="20" y="${h + 14}">${esc(pts[0].l)}</text><text x="${w - 20}" y="${h + 14}" text-anchor="end">${esc(pts[pts.length - 1].l)}</text></svg>`;
+    // подпись цели рисуем последней, с обводкой под цвет карточки, — линия графика её не перекрывает
+    const refText =
+      ref != null
+        ? `<text class="ref" x="${w - 22}" y="${Y(ref) < 18 ? Y(ref) + 14 : Y(ref) - 4}" text-anchor="end">цель ${ref}</text>`
+        : "";
+    return `<svg viewBox="0 0 ${w} ${h + 18}" width="100%">${refLine}<path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>${pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.v)}" r="3.5" fill="var(--accent)"><title>${esc(p.l)}: ${p.v}</title></circle>`).join("")}${refText}<text x="20" y="${h + 14}">${esc(pts[0].l)}</text><text x="${w - 20}" y="${h + 14}" text-anchor="end">${esc(pts[pts.length - 1].l)}</text></svg>`;
   };
   const radar = (items, max = 5, size = 300) => {
     const n = items.length,
@@ -316,7 +450,8 @@
             2,
             D.SKILLS.filter((s) => s.trainable !== false),
           )
-        : [D.SKILLS.find((s) => s.id === focus)];
+        : D.SKILLS.filter((s) => s.id === focus);
+    if (!focusSkills.length) focusSkills.push(...weakestSkills(2));
     const warm = minutes >= 45 ? 10 : 7,
       cool = 5;
     push("warm", "Разминка (RAMP)", warm, {
@@ -406,37 +541,38 @@
       });
     } else {
       // Пара: упражнения на слабые навыки → игра с условием → игра под давлением
+      const pairOk = (d) => d.mode !== "solo" && levelOk(d);
+      const drillTypes = ["control", "touch", "power"];
+      // игры берём первыми: иначе их разберут упражнения и время останется без занятия
+      const pd =
+        minutes >= 45
+          ? take(D.DRILLS.filter((d) => d.type === "pressure" && pairOk(d)))
+          : null;
+      const games = D.DRILLS.filter((d) => d.type === "game" && pairOk(d));
+      const cg =
+        take(
+          games.filter((d) => focusSkills.some((s) => d.skills.includes(s.id))),
+        ) || take(games);
       const game = Math.round(left * 0.3),
-        pres = minutes >= 45 ? Math.round(left * 0.15) : 0;
+        pres = pd ? Math.round(left * 0.15) : 0;
       let drillTime = left - game - pres;
       let i = 0;
-      while (drillTime >= 6 && i < 6) {
+      while (drillTime >= 6) {
         const sk = focusSkills[i % focusSkills.length];
         const d =
-          take(drillsFor(sk.id, "pair", ["control", "touch", "power"])) ||
-          take(drillsFor(sk.id, "pair"));
-        if (!d) {
-          i++;
-          continue;
-        }
+          take(drillsFor(sk.id, "pair", drillTypes)) ||
+          take(drillsFor(sk.id, "pair")) ||
+          take(
+            D.DRILLS.filter((x) => drillTypes.includes(x.type) && pairOk(x)),
+          );
+        if (!d) break;
         const len = Math.min(drillTime, 10);
         addDrill(d, len);
         drillTime -= len;
         i++;
       }
-      const cg =
-        take(
-          D.DRILLS.filter(
-            (d) =>
-              d.type === "game" &&
-              d.mode !== "solo" &&
-              focusSkills.some((s) => d.skills.includes(s.id)),
-          ),
-        ) ||
-        take(D.DRILLS.filter((d) => d.type === "game" && d.mode !== "solo"));
       addDrill(cg, game + drillTime);
-      if (pres)
-        addDrill(take(D.DRILLS.filter((d) => d.type === "pressure")), pres);
+      addDrill(pd, pres);
     }
     push("cool", "Заминка и рефлексия", cool, {
       desc: "Спокойно походи, при желании потянись. Запиши одну вещь, которая получилась, и одну на следующий раз.",
@@ -482,7 +618,8 @@
   const beep = (f = 880, d = 0.18) => {
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      if (audio.state === "suspended") audio.resume();
+      // на iPhone после звонка или блокировки состояние бывает "interrupted"
+      if (audio.state !== "running") audio.resume().catch(() => {});
       const o = audio.createOscillator(),
         g = audio.createGain();
       o.frequency.value = f;
@@ -499,8 +636,11 @@
       navigator.vibrate && navigator.vibrate(p);
     } catch {}
   };
+  const canSpeak = () =>
+    S.profile.voice !== false && "speechSynthesis" in window;
+  const hush = () => window.speechSynthesis?.cancel();
   const say = (text) => {
-    if (S.profile.voice === false || !("speechSynthesis" in window)) return;
+    if (!canSpeak()) return;
     try {
       const u = new SpeechSynthesisUtterance(text);
       u.lang = "ru-RU";
@@ -517,15 +657,23 @@
     const ms = t.running ? t.endsAt - Date.now() : t.leftMs;
     return Math.max(0, Math.ceil(ms / 1000));
   };
+  let wantAwake = false;
   const keepAwake = async (on) => {
     // экран не гаснет, пока идёт тренировка (Screen Wake Lock API)
+    wantAwake = on;
     try {
       if (on && "wakeLock" in navigator && !wakeLock) {
-        wakeLock = await navigator.wakeLock.request("screen");
-        wakeLock.addEventListener("release", () => (wakeLock = null));
+        const lock = await navigator.wakeLock.request("screen");
+        // пока браузер отвечал, тренировку могли остановить
+        if (!wantAwake || wakeLock) return await lock.release();
+        wakeLock = lock;
+        lock.addEventListener("release", () => {
+          if (wakeLock === lock) wakeLock = null;
+        });
       } else if (!on && wakeLock) {
-        await wakeLock.release();
+        const lock = wakeLock;
         wakeLock = null;
+        await lock.release();
       }
     } catch {}
   };
@@ -561,23 +709,34 @@
     t.endsAt = Date.now() + ms;
     t.leftMs = ms;
     lastBeep = null;
+    if (running) {
+      startTicker();
+      keepAwake(true);
+    }
     save();
     say(`${b.title}. ${b.min} ${plural(b.min, "минута", "минуты", "минут")}.`);
   }
   function advance() {
     const t = S.timer;
-    t.spent = (t.spent || 0) + (curBlock().min * 60 - leftSec()); // фактически потраченные секунды
-    if (t.i >= S.plan.blocks.length - 1) return finishSession(false, true);
+    // время последнего блока считает finishSession — иначе повторное завершение прибавит его ещё раз
+    if (t.i >= S.plan.blocks.length - 1) return finishSession(false);
+    t.spent = (t.spent || 0) + blockSpent(); // фактически потраченные секунды
     startBlock(t.i + 1, true);
-    render();
+    renderFor("plan");
   }
+  const blockSpent = () => curBlock().min * 60 - leftSec();
+  const pauseTimer = () => {
+    const t = S.timer;
+    if (!t?.running) return false;
+    t.leftMs = Math.max(0, t.endsAt - Date.now());
+    t.running = false;
+    keepAwake(false);
+    return true;
+  };
   function togglePause() {
     const t = S.timer;
-    if (t.running) {
-      t.leftMs = t.endsAt - Date.now();
-      t.running = false;
-      keepAwake(false);
-    } else {
+    if (!pauseTimer()) {
+      pauseGhost(); // одновременно идёт что-то одно
       t.endsAt = Date.now() + t.leftMs;
       t.running = true;
       keepAwake(true);
@@ -599,13 +758,28 @@
     if (document.visibilityState !== "visible") return;
     if (S.timer?.running) {
       keepAwake(true); // браузер снимает блокировку при сворачивании — берём заново
+      startTicker();
       tick();
     }
-    if (S.ghostRun?.running) {
+    if (S.ghostRun?.running && ghostH) {
       keepAwake(true);
       ghostTick();
     }
+    freshDay();
   });
+  // приложение не закрывали с вечера — утром показываем новый день и новый план
+  const isTyping = () =>
+    !!document.activeElement?.closest?.("#app input, #app textarea, #app select");
+  const freshDay = () => {
+    if (
+      render.day !== today() &&
+      render.tab !== "settings" &&
+      !$("#modal").open &&
+      !isTyping()
+    )
+      render();
+  };
+  setInterval(freshDay, 60000);
 
   // ---------- гостинг с голосом ----------
   // Точки: 0 перёд-лево, 1 перёд-право, 2 сбоку-лево, 3 сбоку-право, 4 зад-лево, 5 зад-право.
@@ -635,6 +809,10 @@
     return S.ghostCfg;
   };
   const ghostTotalSec = (c) => c.sets * c.work + (c.sets - 1) * c.rest;
+  const ghostTotalText = (c) => {
+    const n = Math.floor(c.work / c.interval) * c.sets;
+    return `Всего ≈ ${Math.max(1, Math.round(ghostTotalSec(c) / 60))} мин · около ${n} ${plural(n, "команды", "команд", "команд")}`;
+  };
   const ghostActive = (c) =>
     c.points === 4 ? [0, 1, 4, 5] : [0, 1, 2, 3, 4, 5];
   let ghostH = null;
@@ -647,7 +825,7 @@
     r.pt = pick(pool);
     r.calls++;
     r.setCalls++;
-    if (S.profile.voice === false) beep(1040, 0.12);
+    if (!canSpeak()) beep(1040, 0.12);
     else say(c.style === "numbers" ? String(r.pt + 1) : GHOST_PTS[r.pt].word);
     vibrate(40);
     save();
@@ -676,7 +854,9 @@
     const r = S.ghostRun;
     if (!r || !r.running) return;
     const now = Date.now();
-    r.spentMs += now - (r.lastTs || now);
+    // если телефон спал, считаем время только до конца подхода
+    if (r.phase !== "ready")
+      r.spentMs += Math.max(0, Math.min(now, r.endsAt) - (r.lastTs || now));
     r.lastTs = now;
     const c = ghostCfg();
     const left = r.endsAt - now;
@@ -696,12 +876,14 @@
         r.set++;
         ghostPhase("work", c.work);
       }
-      return render();
+      return renderFor("ghost");
     }
     // следующая команда, если до конца подхода хватает времени добежать
     if (r.phase === "work" && now >= r.nextCallAt) {
       if (left > c.interval * 600) ghostCall();
-      r.nextCallAt = Math.max(r.nextCallAt + c.interval * 1000, now + 200);
+      const step = c.interval * 1000;
+      // после задержки не догоняем пропущенные команды, а продолжаем в обычном темпе
+      r.nextCallAt = (now - r.nextCallAt > 300 ? now : r.nextCallAt) + step;
     }
     ghostPaint();
   }
@@ -745,6 +927,7 @@
   }
   function ghostStart() {
     const c = ghostCfg();
+    if (pauseTimer()) toast("Тренировка по плану поставлена на паузу");
     S.ghostRun = {
       phase: "ready",
       set: 0,
@@ -764,17 +947,27 @@
     clearInterval(ghostH);
     ghostH = setInterval(ghostTick, 100);
   }
+  const stopGhostTicker = () => {
+    clearInterval(ghostH);
+    ghostH = null;
+  };
+  const pauseGhost = () => {
+    const r = S.ghostRun;
+    if (!r?.running) return false;
+    const now = Date.now();
+    r.leftMs = Math.max(0, r.endsAt - now);
+    r.callLeftMs = (r.nextCallAt || now) - now;
+    r.running = false;
+    stopGhostTicker();
+    keepAwake(false);
+    hush();
+    return true;
+  };
   function ghostPause() {
     const r = S.ghostRun;
     const now = Date.now();
-    if (r.running) {
-      r.leftMs = r.endsAt - now;
-      r.callLeftMs = (r.nextCallAt || now) - now;
-      r.running = false;
-      clearInterval(ghostH);
-      keepAwake(false);
-      speechSynthesis?.cancel?.();
-    } else {
+    if (!pauseGhost()) {
+      pauseTimer();
       r.endsAt = now + r.leftMs;
       r.nextCallAt = now + Math.max(0, r.callLeftMs || 0);
       r.lastTs = now;
@@ -788,7 +981,7 @@
   }
   function ghostFinish(early) {
     const r = S.ghostRun;
-    clearInterval(ghostH);
+    stopGhostTicker();
     keepAwake(false);
     r.running = false;
     // остановили до первой команды — записывать нечего
@@ -806,7 +999,7 @@
       say("Гостинг завершён. Отличная работа!");
     }
     save();
-    render();
+    renderFor("ghost");
   }
   // Challenge Point: успевал — темп растёт, не успевал — команды реже
   function ghostVerdict(v) {
@@ -837,7 +1030,7 @@
     toast(
       before === c.interval
         ? "Темп оставлен прежним"
-        : `Темп в следующий раз: команда каждые ${c.interval} с`,
+        : `Темп в следующий раз: команда каждые ${ruNum(c.interval)} с`,
     );
     render();
     openSessionForm({
@@ -848,7 +1041,7 @@
       skills: ["movement", "fitness"],
       drills: ["m_six"],
       scores,
-      notes: `Гостинг: ${r.early ? r.set : c.sets}×${c.work} с / отдых ${c.rest} с, команда каждые ${before} с, ${c.points} точек, ${r.calls} команд.`,
+      notes: `Гостинг: ${r.early ? r.set : c.sets}×${c.work} с / отдых ${c.rest} с, команда каждые ${ruNum(before)} с, ${c.points === 4 ? "4 угла" : "6 точек"}, ${nCalls(r.calls)}.`,
     });
   }
 
@@ -879,8 +1072,8 @@
     if (r.phase === "done") {
       return `<div class="court">
         <div class="court-title">${r.early ? "Гостинг остановлен" : "Гостинг завершён"}</div>
-        <div class="gstats"><div><b>${r.early ? r.set : c.sets}</b><span>подходов</span></div><div><b>${r.calls}</b><span>команд</span></div><div><b>${Math.max(1, Math.round(r.spentMs / 60000))}</b><span>мин</span></div></div>
-        <p class="muted">Темп был: команда каждые <b>${c.interval} с</b>. Ты успевал вернуться на T до следующей команды?</p>
+        <div class="gstats"><div><b>${r.early ? r.set : c.sets}</b><span>${plural(r.early ? r.set : c.sets, "подход", "подхода", "подходов")}</span></div><div><b>${r.calls}</b><span>${plural(r.calls, "команда", "команды", "команд")}</span></div><div><b>${Math.max(1, Math.round(r.spentMs / 60000))}</b><span>мин</span></div></div>
+        <p class="muted">Темп был: команда каждые <b>${ruNum(c.interval)} с</b>. Ты успевал вернуться на T до следующей команды?</p>
         <div class="gverdict">
           <button class="btn big" data-gv="hard">Не успевал</button>
           <button class="btn big primary" data-gv="ok">В самый раз</button>
@@ -909,7 +1102,7 @@
         <div class="gside">
           <div class="gbig" id="gBig">${r.phase === "work" && r.pt != null ? (c.style === "numbers" ? r.pt + 1 : GHOST_PTS[r.pt].short) : r.phase === "rest" ? "Отдых" : "На T"}</div>
           <div class="court-clock gclock ${r.running ? "" : "paused"}" id="gClock">${fmtClock(s)}</div>
-          <div class="muted">команд: <b id="gCalls">${r.calls}</b> · каждые ${c.interval} с</div>
+          <div class="muted">команд: <b id="gCalls">${r.calls}</b> · каждые ${ruNum(c.interval)} с</div>
         </div>
       </div>
       <div class="court-cue">Сплит-степ на T перед каждой командой</div>
@@ -927,10 +1120,12 @@
   const todayPlan = () => {
     if (S.plan?.running) return S.plan;
     if (!S.plan || S.plan.created !== today()) {
+      // created === "" — тот же день, но изменились оценки или уровень: выбранный фокус сохраняем
+      const sameDay = S.plan?.created === "";
       S.plan = generatePlan({
         minutes: S.plan?.minutes || 45,
         mode: S.plan?.mode || "solo",
-        focus: "auto",
+        focus: (sameDay && S.plan.focusSel) || "auto",
       });
       save();
     }
@@ -1004,7 +1199,7 @@
     const goal = S.goals
       .filter((g) => !g.done)
       .sort((a, b) => (a.deadline || "9").localeCompare(b.deadline || "9"))[0];
-    const tip = D.TIPS[Math.floor(Date.now() / dayMs) % D.TIPS.length];
+    const tip = D.TIPS[daysBetween("2024-01-01", today()) % D.TIPS.length];
     const target = S.profile.weeklyTarget;
     const doneToday = S.sessions.some((x) => x.date === today());
     const date = new Date().toLocaleDateString("ru-RU", {
@@ -1053,7 +1248,6 @@
     const c = ghostCfg();
     const log = (S.ghostLog || []).slice(-6).reverse();
     const vName = { hard: "не успевал", ok: "в самый раз", easy: "легко" };
-    const tot = ghostTotalSec(c);
     return `
       <div class="page-head"><div><h1>Гостинг</h1><p class="muted">Голос называет угол — беги от T и возвращайся до следующей команды</p></div></div>
       <div class="card">
@@ -1071,7 +1265,7 @@
           <label>Точки<select id="gPts"><option value="6">6 точек</option><option value="4" ${c.points === 4 ? "selected" : ""}>4 угла</option></select></label>
           <label>Команды<select id="gStyle"><option value="words">Словами</option><option value="numbers" ${c.style === "numbers" ? "selected" : ""}>Номерами</option></select></label>
         </div>
-        <div class="spread gfoot mt"><span class="muted small" id="gTotal">Всего ≈ ${Math.round(tot / 60)} мин · около ${Math.floor(c.work / c.interval) * c.sets} команд</span>
+        <div class="spread gfoot mt"><span class="muted small" id="gTotal">${ghostTotalText(c)}</span>
           <div class="row"><button class="btn" id="gTest">Тест голоса</button><button class="btn green" id="gGo">▶ Начать</button></div></div>
       </div>
       <div class="grid g2 mt">
@@ -1086,7 +1280,7 @@
               ? log
                   .map(
                     (g) =>
-                      `<div class="list-item small"><b>${fmt(g.date)}</b> · ${g.sets}×${g.work}/${g.rest} с · каждые ${g.interval} с · ${g.calls} команд · <span class="muted">${vName[g.verdict]}</span></div>`,
+                      `<div class="list-item small"><b>${fmt(g.date)}</b> · ${g.sets}×${g.work}/${g.rest} с · каждые ${ruNum(g.interval)} с · ${nCalls(g.calls)} · <span class="muted">${vName[g.verdict]}</span></div>`,
                   )
                   .join("")
               : `<div class="empty small">Пока нет записей</div>`
@@ -1096,7 +1290,7 @@
 
   V.plan = () => {
     if (S.plan && S.plan.running) return timerView();
-    const p = S.plan;
+    const p = todayPlan();
     return `
       <div class="page-head"><div><h1>Тренировка</h1><p class="muted">План под твои слабые навыки</p></div></div>
       <div class="card"><div class="grid g4">
@@ -1112,13 +1306,9 @@
           .join("")}</select></label>
         <label>&nbsp;<button class="btn primary" id="pGen" style="width:100%">Сгенерировать</button></label>
       </div></div>
-      ${
-        p
-          ? `<div class="card mt"><div class="spread planhead"><div><h2>План на ${p.minutes} мин · ${p.mode === "solo" ? "соло" : "в паре"}</h2><p class="muted small">Фокус: ${p.focus.map(skillName).join(", ")} · Подсказка-внимание: «${esc(p.cue)}»</p>${p.note ? `<p class="small" style="color:var(--accent)">${esc(p.note)}</p>` : ""}</div>
+      <div class="card mt"><div class="spread planhead"><div><h2>План на ${p.minutes} мин · ${p.mode === "solo" ? "соло" : "в паре"}</h2><p class="muted small">Фокус: ${esc(p.focus.map(skillName).join(", "))} · Подсказка-внимание: «${esc(p.cue)}»</p>${p.note ? `<p class="small" style="color:var(--accent)">${esc(p.note)}</p>` : ""}</div>
         <div class="row"><button class="btn" id="pRegen">Другой вариант</button><button class="btn green" id="pStart">▶ Начать</button></div></div>
-        <div class="mt">${p.blocks.map(blockRow).join("")}</div></div>`
-          : `<div class="empty">Выбери параметры и нажми «Сгенерировать»</div>`
-      }`;
+        <div class="mt">${p.blocks.map(blockRow).join("")}</div></div>`;
   };
   const blockRow = (
     b,
@@ -1163,33 +1353,33 @@
           : `<div class="court-cue">«${esc(p.cue)}»</div>`
       }
       ${b.harder ? `<div class="court-note up">⬆ ${esc(b.harder)}</div>` : ""}
-      ${b.desc ? `<details class="court-how"><summary>Как выполнять</summary><div>${esc(b.desc)}</div></details>` : ""}
+      ${b.desc ? `<details class="court-how" data-i="${t.i}"><summary>Как выполнять</summary><div>${esc(b.desc)}</div></details>` : ""}
       <div class="court-next">${next ? `Далее: <b>${esc(next.title)}</b> · ${next.min}′` : "Последний блок"}</div>
       <div class="court-ctrl">
         <button class="btn big" id="tStop">■ Стоп</button>
         <button class="btn big primary" id="tPause">${t.running ? "❚❚ Пауза" : "▶ Старт"}</button>
-        <button class="btn big" id="tNext">Далее ⏭</button>
+        <button class="btn big" id="tNext">${next ? "Далее ⏭" : "Готово ✓"}</button>
       </div></div>`;
   }
-  // spentCounted: время текущего блока уже учтено в advance()
-  function finishSession(early, spentCounted = false) {
+  function finishSession(early) {
     const p = S.plan;
     const t = S.timer;
-    if (t.running) {
-      t.leftMs = t.endsAt - Date.now();
-      t.running = false;
-    }
+    pauseTimer();
     clearInterval(tickH);
-    keepAwake(false);
     const done = early ? p.blocks.slice(0, t.i + 1) : p.blocks;
     // минуты — по фактически прошедшему времени, пропущенные блоки не засчитываются
-    const spent =
-      (t.spent || 0) + (spentCounted ? 0 : curBlock().min * 60 - leftSec());
+    const spent = (t.spent || 0) + blockSpent();
     const min = Math.max(1, Math.round(spent / 60));
     if (!early) say("Тренировка завершена. Отличная работа!");
     save();
-    render();
-    openSessionForm(
+    renderFor("plan");
+    // закрываем тренировку; если данные за это время заменили (импорт, сброс) — не трогаем
+    const close = () => {
+      if (S.plan?.id === p.id) S.plan.running = false;
+      S.timer = null;
+      save();
+    };
+    const form = [
       {
         date: today(),
         type: p.mode === "solo" ? "solo" : "pair",
@@ -1201,14 +1391,19 @@
             drill: p.blocks.find((x) => x.id === bid)?.drill,
             v,
           }))
-          .filter((x) => x.drill),
+          // ноль на счётчике — это «не считал», а не результат
+          .filter((x) => x.drill && x.v > 0),
       },
+      close,
       () => {
-        S.plan.running = false;
-        S.timer = null;
-        save();
+        close();
+        toast("Тренировка не записана");
+        ["plan", "today"].includes(render.tab) ? render() : updateLivebar();
       },
-    );
+    ];
+    whenDialogFree(() => {
+      if (S.timer && S.plan?.id === p.id) openSessionForm(...form);
+    });
   }
   // ---------- запись тренировки: только то, что реально нужно ----------
   const LOG_TYPES = {
@@ -1218,7 +1413,8 @@
     match: "Игра",
     fitness: "Физподготовка",
   };
-  function openSessionForm(pre = {}, after) {
+  // after — что сделать после сохранения, onDrop — если тренировку решили не записывать
+  function openSessionForm(pre = {}, after, onDrop) {
     const s = Object.assign(
       { date: today(), type: "solo", min: 45, skills: [], notes: "" },
       pre,
@@ -1227,33 +1423,45 @@
     if (!types[s.type]) types[s.type] = D.SESSION_TYPES[s.type] || s.type; // старые записи
     modal(
       `<h2>${pre.id ? "Изменить" : "Записать"} тренировку</h2>
-      <div class="grid g3 tight"><label>Дата<input name="date" type="date" value="${s.date}"></label>
-      <label>Минут<input name="min" type="number" min="1" value="${s.min}"></label>
+      <div class="grid g3 tight"><label>Дата<input name="date" type="date" max="${today()}" value="${s.date}"></label>
+      <label>Минут<input name="min" type="number" min="1" max="600" value="${s.min}"></label>
       <label>Формат<select name="type">${Object.entries(types)
         .map(
           ([k, v]) =>
             `<option value="${k}" ${s.type === k ? "selected" : ""}>${esc(v)}</option>`,
         )
         .join("")}</select></label></div>
-      <label>Над чем работал</label><div class="chips-select" id="skChips">${D.SKILLS.map((k) => `<span class="chip ${s.skills.includes(k.id) ? "on" : ""}" data-id="${k.id}">${esc(k.name)}</span>`).join("")}</div>
+      <label>Над чем работал</label><div class="chips-select" id="skChips">${D.SKILLS.map((k) => `<button type="button" class="chip ${s.skills.includes(k.id) ? "on" : ""}" aria-pressed="${s.skills.includes(k.id)}" data-id="${k.id}">${esc(k.name)}</button>`).join("")}</div>
       ${s.scores?.length ? `<p class="small mt">Результаты: ${s.scores.map((x) => `${esc(drillById(x.drill)?.name)} — <b>${x.v}</b>`).join("; ")}</p>` : ""}
       <label class="mt">Заметка<textarea name="notes" placeholder="Что получилось, что исправить в следующий раз">${esc(s.notes)}</textarea></label>
-      <div class="row dlg-foot"><button class="btn primary" id="sSave">Сохранить</button><button class="btn" data-close>Отмена</button></div>`,
+      <div class="row dlg-foot"><button class="btn primary" id="sSave">Сохранить</button><button class="btn" data-close>${onDrop ? "Вернуться" : "Отмена"}</button>${onDrop ? `<button class="btn ghost danger" id="sDrop">Не записывать</button>` : ""}</div>`,
       (dlg) => {
         $$("#skChips .chip", dlg).forEach(
-          (c) => (c.onclick = () => c.classList.toggle("on")),
+          (c) =>
+            (c.onclick = () =>
+              c.setAttribute("aria-pressed", c.classList.toggle("on"))),
         );
+        const drop = $("#sDrop", dlg);
+        if (drop)
+          drop.onclick = () => {
+            if (!confirm("Завершить без записи? Время и счёт пропадут.")) return;
+            dlg.close();
+            onDrop();
+          };
         $("#sSave", dlg).onclick = () => {
           const f = (n) => $(`[name=${n}]`, dlg).value;
           if (!f("date")) return toast("Укажи дату");
-          if (!(+f("min") > 0))
+          if (f("date") > today()) return toast("Эта дата ещё не наступила");
+          const min = Math.round(+f("min"));
+          if (!(min > 0))
             return toast("Укажи, сколько минут длилась тренировка");
+          if (min > 600) return toast("Проверь минуты: получилось больше 10 часов");
           const rec = {
             ...s,
             id: s.id || uid(),
             date: f("date"),
             type: f("type"),
-            min: +f("min"),
+            min,
             notes: f("notes"),
             skills: $$("#skChips .chip.on", dlg).map((c) => c.dataset.id),
           };
@@ -1304,11 +1512,16 @@
       : `<div class="empty small">Результаты появятся, когда запишешь счёт в упражнении — на корте (кнопка +1) или в разделе «Упражнения».</div>`;
   };
 
+  const ratedCount = () => D.SKILLS.filter((s) => curRating(s.id)).length;
+  const ratedText = () =>
+    ratedCount()
+      ? `Оценено ${ratedCount()} из ${D.SKILLS.length} — изменить`
+      : "Оценить навыки";
   V.progress = () => {
     const wk = weeklyLoads(1)[0];
     const streak = weekStreak();
     const items = D.SKILLS.map((s) => ({ ...s, v: curRating(s.id) }));
-    const rated = items.filter((x) => x.v).length;
+    const rated = ratedCount();
     const list = [...S.sessions].reverse();
     const shown = V.progress.all ? list : list.slice(0, 8);
     return `<div class="page-head"><div><h1>Прогресс</h1></div><button class="btn primary" id="addSession">+ Записать тренировку</button></div>
@@ -1324,12 +1537,12 @@
       <h2 class="sec">Навыки</h2>
       <div class="grid g2">
         <div class="card" id="skRadar" style="display:grid;place-items:center">${radar(items)}</div>
-        <details class="card rubric-card" ${rated < 4 ? "open" : ""}><summary>${rated ? `Оценено ${rated} из ${D.SKILLS.length} — изменить` : "Оценить навыки"}</summary>
+        <details class="card rubric-card" ${rated < 4 ? "open" : ""}><summary id="ratedSum">${ratedText()}</summary>
           <p class="small muted">Выбери уровень, который показываешь стабильно. Переоценивай раз в 4–6 недель.</p>
           <table class="rubric">${D.SKILLS.map(
             (s) => `<tr><td>${esc(s.name)}</td><td>
-            <div>${[1, 2, 3, 4, 5].map((n) => `<span class="lvl ${curRating(s.id) === n ? "on" : ""}" data-rate="${s.id}" data-v="${n}">${n}</span>`).join("")}</div>
-            <div class="small muted mt lvl-desc" id="lvlDesc-${s.id}">${curRating(s.id) ? esc(s.levels[curRating(s.id) - 1]) : ""}</div></td></tr>`,
+            <div>${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="lvl ${curRating(s.id) === n ? "on" : ""}" aria-label="${esc(s.name)}: ${n} из 5" aria-pressed="${curRating(s.id) === n}" data-rate="${s.id}" data-v="${n}">${n}</button>`).join("")}</div>
+            <div class="small muted mt lvl-desc" id="lvlDesc-${s.id}">${curRating(s.id) ? `${curRating(s.id)}: ${esc(s.levels[curRating(s.id) - 1])}` : ""}</div></td></tr>`,
           ).join("")}</table></details>
       </div>
 
@@ -1354,15 +1567,22 @@
       </div></div>
       <div class="grid g2 mt" id="drillList">${drillListHtml()}</div>`;
   };
+  // «лета» находит «лёта», лишние пробелы не мешают, порядок слов не важен
+  const plain = (s) =>
+    String(s ?? "")
+      .toLowerCase()
+      .replace(/ё/g, "е");
   const drillListHtml = () => {
     const f = V.drills.f;
+    const words = plain(f.q).split(/\s+/).filter(Boolean);
     const list = D.DRILLS.filter(
       (d) =>
         (!f.skill || d.skills.includes(f.skill)) &&
         (!f.mode || d.mode === f.mode || d.mode === "both") &&
         (!f.type || d.type === f.type) &&
-        (!f.q ||
-          (d.name + d.en + d.desc).toLowerCase().includes(f.q.toLowerCase())),
+        words.every((x) =>
+          plain(`${d.name} ${d.en ?? ""} ${d.desc}`).includes(x),
+        ),
     );
     return (
       list.map(drillCard).join("") ||
@@ -1385,12 +1605,12 @@
         hist.length >= 2
           ? lineChart(
               hist.map((x) => ({ v: x.v, l: fmt(x.date) })),
-              { h: 70, ref: bench },
+              { w: 340, h: 80, ref: bench },
             )
           : ""
       }
       <div class="spread mt"><span class="small muted">${best != null ? `Рекорд: <b style="color:var(--text)">${best}</b> · записей ${hist.length}` : "Нет результатов"}</span>
-      ${d.metric ? `<span class="row"><input type="number" style="width:90px" placeholder="рез." id="sc-${d.id}"><button class="btn sm" data-score="${d.id}">Записать</button></span>` : ""}</div></div>`;
+      ${d.metric ? `<span class="row score-in"><input type="number" placeholder="рез." id="sc-${d.id}"><button class="btn sm" data-score="${d.id}">Записать</button></span>` : ""}</div></div>`;
   };
 
   // ---------- goals ----------
@@ -1404,9 +1624,11 @@
     const when =
       g.done || daysLeft == null
         ? ""
-        : daysLeft >= 0
-          ? `ещё ${daysLeft} ${plural(daysLeft, "день", "дня", "дней")}`
-          : "срок прошёл";
+        : daysLeft === 0
+          ? "последний день — сегодня"
+          : daysLeft > 0
+            ? `ещё ${daysLeft} ${plural(daysLeft, "день", "дня", "дней")}`
+            : "срок прошёл";
     return `<div class="list-item goal ${g.done ? "done" : ""}"><div class="spread"><div><b>${esc(g.title)}</b>${when ? ` <span class="small muted">· ${when}</span>` : ""}</div>
       <div class="row">${g.target && !g.done ? `<button class="btn sm" data-gplus="${g.id}">+1</button>` : ""}<button class="btn sm ${g.done ? "green" : ""}" data-gdone="${g.id}">${g.done ? "✓" : "Готово"}</button><button class="btn sm ghost danger" data-gdel="${g.id}" aria-label="Удалить">✕</button></div></div>
       ${g.target ? `<div class="bar mt"><i style="width:${pct}%"></i></div><div class="small muted">${g.current || 0} из ${g.target} ${esc(g.unit || "")}</div>` : ""}</div>`;
@@ -1472,7 +1694,7 @@
   V.settings = () => `<div class="page-head"><h1>Настройки</h1></div>
     <div class="grid g2"><div class="card"><h3>Профиль</h3><label>Имя<input id="prName" value="${esc(S.profile.name)}"></label>
       <div class="grid g2 tight"><label>Уровень игры<select id="prLevel"><option value="1">Новичок</option><option value="2" ${S.profile.level === 2 ? "selected" : ""}>Средний</option><option value="3" ${S.profile.level === 3 ? "selected" : ""}>Продвинутый</option></select></label>
-      <label>Тренировок в неделю<input id="prWeek" type="number" min="1" max="10" value="${S.profile.weeklyTarget}"></label></div>
+      <label>Тренировок в неделю<input id="prWeek" type="number" min="1" max="14" value="${S.profile.weeklyTarget}"></label></div>
       <button class="btn primary" id="prSave">Сохранить</button></div>
     <div class="card"><h3>Приложение на телефоне</h3>${
       standalone()
@@ -1509,6 +1731,20 @@
     Object.keys(GROUPS).find((g) => GROUPS[g].some(([t]) => t === tab));
   const lastInGroup = {};
 
+  // ушли с экрана корта (например, жестом «назад») — тренировка не должна идти невидимо
+  const liveHtml = (tab) =>
+    S.plan?.running && tab !== "plan"
+      ? `<a class="livebar" href="#plan"><span><b>${S.timer?.running ? "Идёт тренировка" : "Тренировка на паузе"}</b> · ${esc(S.timer ? curBlock()?.title || "" : "")}</span><span>Вернуться →</span></a>`
+      : S.ghostRun && tab !== "ghost"
+        ? `<a class="livebar" href="#ghost"><span><b>${S.ghostRun.running ? "Идёт гостинг" : S.ghostRun.phase === "done" ? "Гостинг завершён" : "Гостинг на паузе"}</b></span><span>Вернуться →</span></a>`
+        : "";
+  const updateLivebar = () => {
+    $(".livebar")?.remove();
+    $("#app").insertAdjacentHTML("afterbegin", liveHtml(render.tab));
+  };
+  // таймер идёт и на других экранах: там меняем только плашку, чтобы не стереть то, что сейчас вводят
+  const renderFor = (tab) => (render.tab === tab ? render() : updateLivebar());
+
   function render() {
     let tab = (location.hash || "#today").slice(1).split("?")[0];
     if (ALIAS[tab]) {
@@ -1523,15 +1759,13 @@
       items.length > 1
         ? `<div class="subnav">${items.map(([t, l]) => `<a href="#${t}" class="${t === tab ? "on" : ""}">${l}</a>`).join("")}</div>`
         : "";
-    // ушли с экрана корта (например, жестом «назад») — тренировка не должна идти невидимо
-    const live =
-      S.plan?.running && tab !== "plan"
-        ? `<a class="livebar" href="#plan"><span><b>${S.timer?.running ? "Идёт тренировка" : "Тренировка на паузе"}</b> · ${esc(S.timer ? curBlock()?.title || "" : "")}</span><span>Вернуться →</span></a>`
-        : S.ghostRun && tab !== "ghost"
-          ? `<a class="livebar" href="#ghost"><span><b>${S.ghostRun.running ? "Идёт гостинг" : S.ghostRun.phase === "done" ? "Гостинг завершён" : "Гостинг на паузе"}</b></span><span>Вернуться →</span></a>`
-          : "";
+    // пауза и голос перерисовывают экран корта — раскрытое описание не закрываем
+    const how = $(".court-how[open]")?.dataset.i;
     $("#app").dataset.tab = tab;
-    $("#app").innerHTML = live + sub + V[tab]();
+    $("#app").innerHTML = liveHtml(tab) + sub + V[tab]();
+    const howNow = how != null && $(`.court-how[data-i="${how}"]`);
+    if (howNow) howNow.open = true;
+    render.day = today();
     numericKeyboards($("#app"));
     // новая страница открывается сверху; перерисовка той же страницы прокрутку не трогает
     if (render.tab !== tab) window.scrollTo(0, 0);
@@ -1548,26 +1782,36 @@
     const on = (sel, ev, fn) =>
       $$(sel).forEach((el) => el.addEventListener(ev, fn));
     // plan
-    on("#pGen, #pRegen", "click", () => {
+    const planForm = () => {
       const raw = +($("#pMin")?.value || S.plan?.minutes || 45);
       const minutes = Math.min(120, Math.max(20, Math.round(raw) || 45));
       if (minutes !== raw)
         toast(`Длительность: от 20 до 120 минут — взял ${minutes}`);
-      S.plan = generatePlan({
+      return {
         minutes,
         mode: $("#pMode")?.value || S.plan.mode,
         focus: $("#pFocus")?.value || S.plan?.focusSel || "auto",
-      });
+      };
+    };
+    on("#pGen, #pRegen", "click", () => {
+      S.plan = generatePlan(planForm());
       save();
       render();
     });
     on("#pStart", "click", () => {
+      // параметры поменяли, но не нажали «Сгенерировать» — начинаем то, что выбрано
+      const f = planForm();
+      if (
+        f.minutes !== S.plan.minutes ||
+        f.mode !== S.plan.mode ||
+        f.focus !== (S.plan.focusSel || "auto")
+      )
+        S.plan = generatePlan(f);
+      pauseGhost();
       S.plan.running = true;
       S.timer = { i: 0, scores: {}, running: true };
       beep(); // первый звук по жесту пользователя «разблокирует» аудио на iOS
       startBlock(0, true);
-      keepAwake(true);
-      startTicker();
       if (location.hash !== "#plan") location.hash = "#plan";
       else render();
     });
@@ -1610,7 +1854,7 @@
       });
       const el = $("#gTotal");
       if (el)
-        el.textContent = `Всего ≈ ${Math.round(ghostTotalSec(c) / 60)} мин · около ${Math.floor(c.work / c.interval) * c.sets} команд`;
+        el.textContent = ghostTotalText(c);
     });
     on("#gPts, #gStyle", "change", () => {
       gRead();
@@ -1663,6 +1907,7 @@
       S.profile.voice = S.profile.voice === false;
       save();
       if (S.profile.voice) say("Голос включён");
+      else hush();
       render();
     });
     // log
@@ -1704,8 +1949,12 @@
       save();
       // обновляем на месте, без перерисовки страницы — ничего не скачет
       $$(`[data-rate="${id}"]`).forEach((el) =>
-        el.classList.toggle("on", +el.dataset.v === v),
+        el.setAttribute(
+          "aria-pressed",
+          el.classList.toggle("on", +el.dataset.v === v),
+        ),
       );
+      $("#ratedSum").textContent = ratedText();
       showLvl(id, v);
       $("#skRadar").innerHTML = radar(
         D.SKILLS.map((x) => ({ ...x, v: curRating(x.id) })),
@@ -1753,11 +2002,13 @@
     const bindScores = () => on("[data-score]", "click", onScore);
     function onScore(e) {
       const id = e.currentTarget.dataset.score;
-      const v = $("#sc-" + id).value;
-      if (v === "") return;
-      (S.scores[id] = S.scores[id] || []).push({ date: today(), v: +v });
-      save();
       const d = drillById(id);
+      const v = parseFloat($("#sc-" + id).value);
+      if (!Number.isFinite(v)) return toast("Введи результат числом");
+      if (v < 0 && !d.metric.signed)
+        return toast("Результат не может быть меньше нуля");
+      (S.scores[id] = S.scores[id] || []).push({ date: today(), v });
+      save();
       toast(
         masteryReached(d)
           ? "Норма выполнена 2 раза подряд — пора усложнять!"
@@ -1796,7 +2047,7 @@
     });
     // data
     on("#prSave", "click", () => {
-      S.profile.name = $("#prName").value;
+      S.profile.name = $("#prName").value.trim();
       S.profile.level = +$("#prLevel").value;
       S.profile.weeklyTarget = Math.min(
         14,
@@ -1813,7 +2064,10 @@
         new Blob([JSON.stringify(S, null, 2)], { type: "application/json" }),
       );
       a.download = `squash-progress-${today()}.json`;
+      document.body.append(a);
       a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     });
     on("#imp", "change", (e) => {
       const file = e.target.files[0];
@@ -1834,10 +2088,12 @@
           return alert("Это не резервная копия SquashProgress");
         if (!confirm("Импорт заменит все текущие данные. Продолжить?")) return;
         S = normalize(data);
+        stopEverything(); // копию могли снять посреди тренировки
         save();
         toast("Импортировано");
         render();
-      });
+      })
+        .catch(() => alert("Не удалось прочитать файл"));
     });
     on("#installBtn", "click", async () => {
       if (!installEvt) return;
@@ -1849,10 +2105,20 @@
     on("#reset", "click", () => {
       if (confirm("Удалить все данные без возможности восстановления?")) {
         S = blank();
+        stopEverything();
         save();
         render();
       }
     });
+  }
+  function stopEverything() {
+    clearInterval(tickH);
+    stopGhostTicker();
+    hush();
+    keepAwake(false);
+    S.timer = null;
+    S.ghostRun = null;
+    if (S.plan) S.plan.running = false;
   }
 
   // восстановление таймера после перезагрузки или возврата в приложение
@@ -1867,11 +2133,17 @@
     } else if (S.timer.running && S.timer.endsAt <= Date.now()) {
       // блок закончился, пока приложение было закрыто — ставим на паузу в начале следующего
       const last = S.timer.i >= S.plan.blocks.length - 1;
-      if (!last) S.timer.i++;
+      if (!last) {
+        S.timer.spent = (S.timer.spent || 0) + curBlock().min * 60;
+        S.timer.i++;
+      }
       S.timer.running = false;
       S.timer.leftMs = last ? 0 : S.plan.blocks[S.timer.i].min * 60000;
     }
-    if (S.timer.running) startTicker();
+    if (S.timer.running) {
+      startTicker();
+      keepAwake(true);
+    }
     save();
   }
 
@@ -1902,6 +2174,21 @@
     });
   }
 
-  window.addEventListener("hashchange", render);
+  // сайт открыт в двух вкладках: подхватываем чужие изменения, чтобы не затереть их своими
+  window.addEventListener("storage", (e) => {
+    if (e.key !== KEY && e.key !== null) return;
+    try {
+      S = normalize(JSON.parse(e.newValue || "{}"));
+    } catch {
+      return;
+    }
+    if (!S.timer?.running) clearInterval(tickH);
+    if (!S.ghostRun?.running) stopGhostTicker();
+    if (!$("#modal").open && !isTyping() && render.tab !== "settings") render();
+  });
+  window.addEventListener("hashchange", () => {
+    if ($("#modal").open) $("#modal").close();
+    render();
+  });
   render();
 })();
