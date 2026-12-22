@@ -1152,16 +1152,6 @@ dialog::backdrop {
 .ev-weak::before {
   background: var(--red);
 }
-.alarm {
-  padding-left: 14px;
-  border-left: 4px solid var(--red);
-}
-.alarm + .alarm {
-  margin-top: 14px;
-}
-.alarm ul {
-  margin: 8px 0 0;
-}
 .guide-note {
   margin: 16px 0;
   max-width: 72ch;
