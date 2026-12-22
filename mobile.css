@@ -493,3 +493,57 @@ a.btn {
     margin: 0;
   }
 }
+
+/* ===== Тема v2: мобильные ===== */
+@media (max-width: 720px) {
+  body {
+    padding-bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+  .topbar {
+    background: rgba(8, 9, 12, 0.92);
+    border-bottom: 0;
+  }
+  /* плавающая стеклянная панель (размытие на самой панели, не на шапке) */
+  nav#nav {
+    left: 12px;
+    right: 12px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    padding: 6px;
+    border-radius: 24px;
+    background: rgba(22, 24, 30, 0.72);
+    backdrop-filter: saturate(170%) blur(18px);
+    -webkit-backdrop-filter: saturate(170%) blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  }
+  nav#nav a {
+    min-height: 52px;
+    border-radius: 18px;
+  }
+  nav#nav a.active {
+    background: rgba(255, 207, 51, 0.12);
+    color: var(--accent);
+  }
+  #toast {
+    bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+  .hero h1 {
+    font-size: 30px;
+  }
+  .hero .ring {
+    width: 84px !important;
+    height: 84px !important;
+  }
+  .plan-card {
+    padding: 18px;
+  }
+  .plan-min {
+    font-size: 38px;
+  }
+  .plan-title {
+    font-size: 17px;
+  }
+  .stats-hero {
+    gap: 16px;
+  }
+}

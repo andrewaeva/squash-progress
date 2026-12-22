@@ -954,6 +954,44 @@
     return S.plan;
   };
 
+  // ---------- визуальные элементы ----------
+  // кольцо прогресса (SVG): pct 0..1
+  const ring = (pct, inner, size = 96, stroke = 9) => {
+    const r = (size - stroke) / 2,
+      c = 2 * Math.PI * r,
+      off = c * (1 - Math.min(1, Math.max(0, pct)));
+    return `<div class="ring" style="width:${size}px;height:${size}px"><svg viewBox="0 0 ${size} ${size}"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd84d"/><stop offset="1" stop-color="#ff9f43"/></linearGradient></defs>
+      <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="${stroke}"/>
+      <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="url(#rg)" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg><div class="ring-in">${inner}</div></div>`;
+  };
+  // дни текущей недели: тренировался ли
+  const weekDays = () => {
+    const mon = monday(today());
+    const done = new Set([...S.sessions, ...S.matches].map((s) => s.date));
+    return ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+      .map((n, i) => {
+        const d = addDays(mon, i);
+        const cls = done.has(d)
+          ? "on"
+          : d === today()
+            ? "now"
+            : d > today()
+              ? "future"
+              : "";
+        return `<div class="wd ${cls}"><i></i><span>${n}</span></div>`;
+      })
+      .join("");
+  };
+  const ICON = {
+    ghost: `<svg viewBox="0 0 24 24"><path d="M13 4a2 2 0 1 0 0 .01M8 21l3-6 3 2v5M11 15l-1-5 4-2 3 3 3 1M10 10l-3 1-2 3"/></svg>`,
+    plus: `<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`,
+    star: `<svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>`,
+    flag: `<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>`,
+    play: `<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>`,
+  };
+  const tile = (icon, title, sub, attrs, cls = "") =>
+    `<${attrs.startsWith("href") ? "a" : "button"} class="card tile ${cls}" ${attrs}><span class="tile-ic">${ICON[icon]}</span><span class="tile-t"><b>${title}</b><span>${sub}</span></span><span class="tile-go">›</span></${attrs.startsWith("href") ? "a" : "button"}>`;
+
   V.today = () => {
     const wk = weeklyLoads(1)[0];
     const streak = weekStreak();
@@ -964,28 +1002,47 @@
       .sort((a, b) => (a.deadline || "9").localeCompare(b.deadline || "9"))[0];
     const tip = D.TIPS[Math.floor(Date.now() / dayMs) % D.TIPS.length];
     const target = S.profile.weeklyTarget;
+    const doneToday = S.sessions.some((x) => x.date === today());
+    const hour = new Date().getHours();
+    const hello =
+      hour < 5
+        ? "Доброй ночи"
+        : hour < 12
+          ? "Доброе утро"
+          : hour < 18
+            ? "Добрый день"
+            : "Добрый вечер";
     return `
-      <div class="page-head"><div><h1>Привет${S.profile.name ? ", " + esc(S.profile.name) : ""}!</h1>
-        <p class="muted">${wk.count >= target ? "Недельная цель выполнена — отлично!" : `На этой неделе ${wk.count} из ${target} ${plural(target, "тренировки", "тренировок", "тренировок")}`}${streak > 1 ? ` · ${streak} ${plural(streak, "неделя", "недели", "недель")} подряд` : ""}</p></div></div>
-      <div class="card today">
-        <h3>${S.sessions.some((x) => x.date === today()) && !p.running ? "Сегодня ты уже тренировался ✓ · можно ещё" : "Тренировка на сегодня"}</h3>
-        <p class="today-main">${p.minutes} мин · ${p.mode === "solo" ? "соло" : "в паре"} · ${p.focus.map((id) => `<b>${esc(skillName(id))}</b>`).join(" и ")}</p>
+      <section class="hero">
+        <div class="hero-text">
+          <p class="eyebrow">${((d) => d[0].toUpperCase() + d.slice(1))(new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" }))}</p>
+          <h1>${hello}${S.profile.name ? ",<br>" + esc(S.profile.name) : ""}</h1>
+          <p class="muted">${wk.count >= target ? "Недельная цель выполнена 🔥" : `Ещё ${target - wk.count} ${plural(target - wk.count, "тренировка", "тренировки", "тренировок")} до цели недели`}${streak > 1 ? ` · серия ${streak} ${plural(streak, "неделя", "недели", "недель")}` : ""}</p>
+        </div>
+        ${ring(wk.count / target, `<b>${wk.count}</b><span>из ${target}</span>`)}
+      </section>
+      <div class="week">${weekDays()}</div>
+
+      <div class="card plan-card">
+        <div class="plan-top"><span class="pill">${doneToday && !p.running ? "✓ Сегодня уже была тренировка" : "План на сегодня"}</span><span class="muted small">${p.mode === "solo" ? "соло" : "в паре"}</span></div>
+        <div class="plan-title"><span class="plan-min">${p.minutes}<small>мин</small></span><span>${p.focus.map((id) => esc(skillName(id))).join(" + ")}</span></div>
         ${p.note ? `<p class="small" style="color:var(--accent)">${esc(p.note)}</p>` : ""}
-        <ol class="steps">${p.blocks.map((b) => `<li><span>${esc(b.title)}</span><span class="muted">${b.min}′</span></li>`).join("")}</ol>
+        <ol class="timeline">${p.blocks.map((b) => `<li class="k-${b.kind}"><span>${esc(b.title)}</span><span class="muted">${b.min}′</span></li>`).join("")}</ol>
         ${
           p.running
             ? `<a class="btn primary big-cta" href="#plan">Вернуться к тренировке</a>`
-            : `<button class="btn primary big-cta" id="pStart">▶ Начать</button>
-        <div class="row mt"><button class="btn" id="pRegen">Другой вариант</button><a class="btn ghost" href="#plan">Настроить</a></div>`
+            : `<button class="btn primary big-cta" id="pStart">${ICON.play} Начать тренировку</button>
+        <div class="plan-alt"><button class="btn ghost sm" id="pRegen">↻ Другой вариант</button><a class="btn ghost sm" href="#plan">Настроить</a></div>`
         }
       </div>
-      <div class="grid g2 mt">
-        <a class="card linkcard" href="#ghost"><span><b>Гостинг с голосом</b><span class="muted small"><br>Передвижение и выносливость, 5–10 мин</span></span><span class="muted">→</span></a>
-        <button class="card linkcard" id="dashLog"><span><b>Записать тренировку</b><span class="muted small"><br>Если занимался без таймера</span></span><span class="muted">+</span></button>
+
+      <div class="tiles">
+        ${tile("ghost", "Гостинг с голосом", "Передвижение, 5–10 мин", 'href="#ghost"')}
+        ${tile("plus", "Записать тренировку", "Если занимался без таймера", 'id="dashLog"')}
+        ${rated < 4 ? tile("star", "Оцени навыки", "План подстроится под слабые места", 'href="#progress"', "hl") : ""}
       </div>
-      ${rated < 4 ? `<a class="card linkcard mt hl" href="#progress"><span><b>Оцени свои навыки</b><span class="muted small"><br>Тогда план будет собираться под твои слабые места</span></span><span>→</span></a>` : ""}
       ${goal ? `<div class="card mt"><h3>Цель</h3>${goalRow(goal)}</div>` : ""}
-      <div class="tip mt small">${esc(tip)}</div>`;
+      <div class="tip mt small"><b>Совет дня.</b> ${esc(tip)}</div>`;
   };
   V.ghost = () => {
     if (S.ghostRun) return ghostRunView();
@@ -1251,11 +1308,15 @@
     const list = [...S.sessions].reverse();
     const shown = V.progress.all ? list : list.slice(0, 8);
     return `<div class="page-head"><div><h1>Прогресс</h1></div><button class="btn primary" id="addSession">+ Записать тренировку</button></div>
-      <div class="grid g3 tight3">
-        <div class="card stat"><div class="v">${wk.count}/${S.profile.weeklyTarget}</div><div class="l">за неделю</div></div>
-        <div class="card stat"><div class="v">${streak}</div><div class="l">${plural(streak, "неделя", "недели", "недель")} подряд</div></div>
-        <div class="card stat"><div class="v">${wk.min}</div><div class="l">минут за неделю</div></div>
+      <div class="card stats-hero">
+        ${ring(wk.count / S.profile.weeklyTarget, `<b>${wk.count}</b><span>из ${S.profile.weeklyTarget}</span>`, 84, 8)}
+        <div class="stats-list">
+          <div><b>${wk.min}</b><span>минут на этой неделе</span></div>
+          <div><b>${streak}</b><span>${plural(streak, "неделя", "недели", "недель")} подряд</span></div>
+          <div><b>${S.sessions.length}</b><span>${plural(S.sessions.length, "тренировка", "тренировки", "тренировок")} всего</span></div>
+        </div>
       </div>
+      <div class="week mt">${weekDays()}</div>
 
       <h2 class="sec">Навыки</h2>
       <div class="grid g2">
@@ -1440,6 +1501,7 @@
         : S.ghostRun && tab !== "ghost"
           ? `<a class="livebar" href="#ghost"><span><b>${S.ghostRun.running ? "Идёт гостинг" : S.ghostRun.phase === "done" ? "Гостинг завершён" : "Гостинг на паузе"}</b></span><span>Вернуться →</span></a>`
           : "";
+    $("#app").dataset.tab = tab;
     $("#app").innerHTML = live + sub + V[tab]();
     numericKeyboards($("#app"));
     // новая страница открывается сверху; перерисовка той же страницы прокрутку не трогает
