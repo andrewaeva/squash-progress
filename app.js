@@ -174,27 +174,6 @@
     });
     return res;
   };
-  const loadStatus = () => {
-    const w = weeklyLoads(5);
-    const cur = w[4].load;
-    const prev = w.slice(0, 4).map((x) => x.load);
-    const chronic = prev.reduce((a, b) => a + b, 0) / 4;
-    const T = D.LOAD_RULES;
-    if (chronic < 1)
-      return {
-        cur,
-        chronic,
-        ratio: null,
-        level: "info",
-        text: "Недостаточно данных: нужно 2–4 недели записей, чтобы оценить нагрузку.",
-      };
-    const ratio = cur / chronic;
-    if (ratio > T.high)
-      return { cur, chronic, ratio, level: "warn", text: T.highText };
-    if (ratio > T.caution)
-      return { cur, chronic, ratio, level: "caution", text: T.cautionText };
-    return { cur, chronic, ratio, level: "ok", text: T.okText };
-  };
   const weekStreak = () => {
     let w = monday(today());
     let n = 0;
@@ -456,7 +435,7 @@
         addDrill(take(D.DRILLS.filter((d) => d.type === "pressure")), pres);
     }
     push("cool", "Заминка и рефлексия", cool, {
-      desc: "Лёгкая ходьба, растяжка икр, бёдер, ягодиц, предплечья. Ответь на вопросы рефлексии в конце.",
+      desc: "Спокойно походи, при желании потянись. Запиши одну вещь, которая получилась, и одну на следующий раз.",
     });
     // навык без упражнений в этом формате — честно предупреждаем, а не подменяем молча
     const noDrills = focusSkills.filter(
@@ -1095,8 +1074,8 @@
         <div class="card"><h3>Схема точек</h3>${ghostCourtSvg(c, null)}<p class="muted small">1–2 — передние углы, 3–4 — боковые у линии подачи (воллеи), 5–6 — задние углы. Лево и право — когда смотришь на переднюю стену.</p></div>
         <div class="card"><h3>Как прогрессировать</h3>
           <ul class="small"><li>Положи телефон у передней стены экраном к себе.</li><li>Качество важнее скорости: сплит-степ на T перед каждой командой, выпад правильной ногой, полный замах-имитация.</li>
-          <li>После тренировки отметь, успевал ли. «Не успевал» — команды станут реже, «Легко» — чаще. Так нагрузка держится на грани возможностей (Challenge Point).</li>
-          <li>Отдых 1:1 развивает выносливость, короткий (1:2 и меньше) — работу под усталостью, как в длинном розыгрыше.</li>
+          <li>После тренировки отметь, успевал ли. «Не успевал» — команды станут реже, «Легко» — чаще. Так темп остаётся трудным, но посильным.</li>
+          <li>Отдых, равный работе, легче выдержать с хорошей техникой. Короткий отдых похож на длинный розыгрыш — добавляй его позже.</li>
           <li>1–2 раза в неделю достаточно, не в день перед матчем.</li></ul>
           <h3 class="mt">Последние</h3>${
             log.length
@@ -1458,6 +1437,33 @@
     );
   }
 
+  // ---------- принципы: что делать, на чём основано, источники ----------
+  const srcLinks = (keys) =>
+    keys
+      .map((k) => D.SRC[k])
+      .map(
+        ([t, u]) =>
+          `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`,
+      )
+      .join("; ");
+  const guideHtml = () => `
+    <div class="card guide-top"><h3>Главное</h3><ol>${D.GUIDE_TOP.map((x) => `<li>${esc(x)}</li>`).join("")}</ol></div>
+    ${D.GUIDE.map(
+      (
+        s,
+      ) => `<details class="guide"><summary>${esc(s.title)}</summary><p class="lead">${esc(s.lead)}</p>
+      ${s.html || ""}
+      ${s.do ? `<ul class="do">${s.do.map((x) => `<li>${x}</li>`).join("")}</ul>` : ""}
+      ${s.myths ? s.myths.map(([m, a, k]) => `<div class="myth"><b>«${esc(m)}»</b><p>${esc(a)}</p><p class="src">${srcLinks(k)}</p></div>`).join("") : ""}
+      ${
+        s.why
+          ? `<details class="more"><summary>На чём это основано</summary>${s.why.map(([l, x, k]) => `<div class="why"><span class="ev ev-${l}">${D.EVIDENCE[l]}</span><p>${esc(x)}</p>${k.length ? `<p class="src">${srcLinks(k)}</p>` : ""}</div>`).join("")}</details>`
+          : ""
+      }</details>`,
+    ).join("")}
+    <p class="small muted guide-note">Исследований на любителях сквоша очень мало. Многое здесь перенесено из тенниса, бега и других видов спорта, поэтому у каждого вывода указана надёжность. Это не медицинская консультация. Проверено в декабре 2026 года.</p>
+    <details><summary>Все источники (${Object.keys(D.SRC).length})</summary><ul class="small">${Object.keys(D.SRC).map((k) => `<li>${srcLinks([k])}</li>`).join("")}</ul></details>`;
+
   // ---------- «Настройки»: профиль, приложение, данные, принципы ----------
   V.settings = () => `<div class="page-head"><h1>Настройки</h1></div>
     <div class="grid g2"><div class="card"><h3>Профиль</h3><label>Имя<input id="prName" value="${esc(S.profile.name)}"></label>
@@ -1472,9 +1478,8 @@
     }<p class="muted small">Работает на корте без интернета, экран не гаснет во время тренировки.</p></div></div>
     <div class="card mt"><h3>Данные</h3><p class="muted small">Хранятся только в этом браузере. Сохрани копию, чтобы не потерять или перенести на другое устройство.</p>
       <div class="row"><button class="btn" id="exp">Сохранить копию</button><label class="btn" style="margin:0">Загрузить копию<input type="file" id="imp" accept=".json,application/json" hidden></label><button class="btn ghost danger" id="reset">Удалить всё</button></div></div>
-    <h2 class="sec">Принципы тренировок</h2>
-    ${D.GUIDE.map((s) => `<details><summary>${esc(s.title)}</summary>${s.html}</details>`).join("")}
-    <details><summary>Источники</summary><ul class="small">${D.SOURCES.map(([t, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join("")}</ul></details>`;
+    <h2 class="sec" id="guide">Принципы тренировок</h2>
+    ${guideHtml()}`;
   // ---------- router & events ----------
   // 3 экрана + настройки; старые адреса ведут на новые места
   const GROUPS = {

@@ -1062,3 +1062,107 @@ dialog::backdrop {
   font-weight: 700;
   white-space: nowrap;
 }
+
+/* ---------- принципы ---------- */
+.guide-top {
+  margin-bottom: 8px;
+}
+.guide-top ol {
+  margin: 0;
+  padding-left: 22px;
+}
+.guide-top li {
+  padding-left: 4px;
+}
+.guide-top li::marker {
+  font-weight: 700;
+  color: var(--accent);
+}
+.guide > summary {
+  font: 700 condensed 21px/1.25 var(--cond);
+}
+.guide > *:not(summary):not(table) {
+  max-width: 72ch;
+}
+.guide .lead {
+  margin-bottom: 14px;
+  color: var(--muted);
+}
+.guide table {
+  margin: 4px 0 14px;
+}
+.guide .do li + li {
+  margin-top: 8px;
+}
+.guide .more {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.guide .more summary {
+  min-height: 28px;
+  font-size: 15px;
+}
+.why {
+  padding: 12px 0;
+}
+.why + .why,
+.myth + .myth {
+  border-top: 1px solid var(--line);
+}
+.why p,
+.myth p {
+  margin: 6px 0 0;
+  font-size: 15px;
+}
+.guide .src {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.myth {
+  padding: 14px 0;
+}
+.ev {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.ev::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--k-cool);
+}
+.ev-strong::before {
+  background: var(--k-game);
+}
+.ev-mid::before {
+  background: var(--k-main);
+}
+.ev-weak::before {
+  background: var(--red);
+}
+.alarm {
+  padding-left: 14px;
+  border-left: 4px solid var(--red);
+}
+.alarm + .alarm {
+  margin-top: 14px;
+}
+.alarm ul {
+  margin: 8px 0 0;
+}
+.guide-note {
+  margin: 16px 0;
+  max-width: 72ch;
+}
