@@ -5,18 +5,20 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 .court {
-  /* внутри корта все цвета считаются от синего пола */
-  --phase: #1446d8;
+  /* тёмный приглушённый фон: белые цифры видно издалека, но экран не слепит */
+  --phase: #264653;
   --panel: rgba(255, 255, 255, 0.14);
   --panel2: rgba(255, 255, 255, 0.18);
   --hover: rgba(255, 255, 255, 0.26);
   --line: rgba(255, 255, 255, 0.5);
-  --text: #fff;
-  --muted: rgba(255, 255, 255, 0.86);
+  --text: #f3f6f5;
+  --muted: rgba(243, 246, 245, 0.84);
   --accent: #fff;
   --accent2: #fff;
   --fill: #fff;
-  --on-fill: #0b1833;
+  --on-fill: #1d2427;
+  --court-line: rgba(255, 255, 255, 0.55);
+  --court-mark: #fff;
   position: fixed;
   inset: 0;
   z-index: 60;
@@ -28,19 +30,19 @@ body {
   padding: max(14px, env(safe-area-inset-top)) 16px
     max(16px, env(safe-area-inset-bottom));
   background: var(--phase);
-  color: #fff;
+  color: var(--text);
   text-align: center;
 }
 .court.k-warm,
 .court.ph-ready {
-  --phase: #0b2a80;
+  --phase: #4c4233;
 }
 .court.k-game,
 .court.ph-rest {
-  --phase: #07663f;
+  --phase: #3f5732;
 }
 .court.k-cool {
-  --phase: #33415c;
+  --phase: #3a4346;
 }
 .court > * {
   width: 100%;
@@ -67,11 +69,11 @@ body {
 }
 .court-title {
   margin-top: 8px;
-  font: 700 condensed clamp(28px, 8vw, 44px)/1.05 var(--cond);
+  font: 600 clamp(25px, 7vw, 38px)/1.2 var(--body);
   text-wrap: balance;
 }
 .court-clock {
-  font: 800 condensed clamp(100px, 35vw, 250px)/0.9 var(--num);
+  font: 700 clamp(84px, 27vw, 210px)/1 var(--body);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.03em;
 }
@@ -92,7 +94,7 @@ body {
 .court-metric,
 .court-note,
 .court-next {
-  font-size: 16px;
+  font-size: 17px;
 }
 .court-cue {
   font-size: 19px;
@@ -103,7 +105,7 @@ body {
 }
 .court-how {
   text-align: left;
-  font-size: 15px;
+  font-size: 16px;
 }
 .court-how div {
   white-space: pre-line;
@@ -117,7 +119,7 @@ body {
   min-height: 92px;
   border: 0;
   border-radius: 12px;
-  font: 800 condensed 46px/1 var(--num);
+  font: 600 40px/1 var(--body);
   cursor: pointer;
 }
 .cbtn.minus {
@@ -126,7 +128,7 @@ body {
 }
 .cbtn.plus {
   background: #fff;
-  color: #0b1833;
+  color: #1d2427;
 }
 .cbtn:active {
   transform: translateY(2px);
@@ -136,7 +138,7 @@ body {
   place-items: center;
   border: 2px solid var(--line);
   border-radius: 12px;
-  font: 800 condensed 64px/1 var(--num);
+  font: 700 52px/1 var(--body);
   font-variant-numeric: tabular-nums;
 }
 .court-ctrl {
@@ -153,12 +155,12 @@ body {
 .btn.big {
   min-height: 66px;
   border-radius: 12px;
-  font: 700 condensed 21px/1 var(--cond);
+  font: 600 18px/1.1 var(--body);
   white-space: nowrap;
 }
 .court .btn.primary:hover,
 .court .btn.green:hover {
-  background: #e3ebff;
+  background: #e3e9e7;
 }
 
 /* ===== Гостинг ===== */
@@ -167,7 +169,7 @@ body {
   width: 100%;
   max-width: 260px;
   margin: 0 auto 12px;
-  background: #1446d8;
+  background: var(--floor);
   border-radius: 4px;
 }
 .court .gcourt {
@@ -176,41 +178,42 @@ body {
 }
 .gc-line {
   fill: none;
-  stroke: rgba(255, 255, 255, 0.62);
+  stroke: var(--court-line);
   stroke-width: 2;
 }
 .gcourt .gc-wall {
-  fill: #fff;
-  font-size: 10px;
+  fill: var(--court-mark);
+  font-size: 11px;
   text-anchor: middle;
 }
 .gc-t {
-  fill: #fff;
+  fill: var(--court-mark);
 }
 .gc-ray {
-  stroke: #fff;
+  stroke: var(--court-mark);
   stroke-width: 4;
 }
 .gpt circle {
-  fill: #0b2a80;
-  stroke: rgba(255, 255, 255, 0.62);
+  fill: var(--panel);
+  stroke: var(--court-line);
   stroke-width: 2;
 }
-.ph-rest .gpt circle {
-  fill: #054a2d;
+.court .gpt circle {
+  fill: rgba(0, 0, 0, 0.28);
 }
 .gpt text {
-  fill: #fff;
-  font: 700 19px var(--num);
+  fill: var(--court-mark);
+  font: 600 17px var(--body);
   text-anchor: middle;
 }
-.gpt.hot circle {
+.gpt.hot circle,
+.court .gpt.hot circle {
   fill: #fff;
   stroke: #fff;
   r: 25px;
 }
 .gpt.hot text {
-  fill: #0b1833;
+  fill: #1d2427;
 }
 .gwrap {
   display: grid;
@@ -226,11 +229,11 @@ body {
 }
 .gbig {
   min-height: 1em;
-  font: 800 condensed clamp(44px, 13vw, 76px)/1 var(--cond);
+  font: 700 clamp(34px, 10vw, 62px)/1.1 var(--body);
   white-space: nowrap;
 }
 .court-clock.gclock {
-  font-size: clamp(76px, 22vw, 150px);
+  font-size: clamp(68px, 19vw, 130px);
 }
 .gstats {
   display: grid;
@@ -240,7 +243,7 @@ body {
 }
 .gstats b {
   display: block;
-  font: 800 condensed 68px/1 var(--num);
+  font: 700 52px/1.1 var(--body);
 }
 .gverdict {
   display: grid;
@@ -249,7 +252,7 @@ body {
 }
 .gverdict .btn {
   background: #fff;
-  color: #0b1833;
+  color: #1d2427;
 }
 
 .install {
@@ -281,7 +284,7 @@ body {
     padding: 20px 18px 32px;
   }
   h1 {
-    font-size: 36px;
+    font-size: 30px;
   }
   /* нижнее меню под большой палец */
   nav#nav {
@@ -303,7 +306,8 @@ body {
     min-height: 62px;
     padding: 4px 0;
     color: var(--muted);
-    font-size: 12px;
+    font-size: 13px;
+    font-weight: 500;
   }
   nav#nav a.active {
     color: var(--accent);
@@ -311,7 +315,7 @@ body {
   nav#nav a.active::after {
     inset: -1px 22% auto;
     height: 3px;
-    background: var(--red);
+    background: var(--fill);
   }
   nav#nav a svg {
     display: block;
@@ -342,22 +346,22 @@ body {
   .btn.sm {
     min-height: 40px;
   }
-  /* «Сегодня»: пол корта от края до края, продолжает шапку */
+  /* «Сегодня»: план на день от края до края */
   .floor {
     grid-template-columns: minmax(0, 1fr) 42%;
     gap: 18px 14px;
-    margin: -21px -18px 0;
-    padding: 8px 18px 22px;
+    margin: -20px -18px 0;
+    padding: 18px 18px 20px;
     border-radius: 0;
   }
   .livebar + .today-grid .floor {
     margin-top: 0;
   }
   .floor h1 b {
-    font-size: 116px;
+    font-size: 84px;
   }
   .floor-focus {
-    font-size: 23px;
+    font-size: 19px;
   }
   .links {
     grid-template-columns: minmax(0, 1fr);
@@ -374,7 +378,7 @@ body {
     border-top: 1px solid var(--line);
   }
   .stats-list b {
-    font-size: 52px;
+    font-size: 40px;
   }
   .block {
     grid-template-columns: 44px minmax(0, 1fr);

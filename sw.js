@@ -1,15 +1,15 @@
 /* Офлайн-кэш: сайт открывается на корте без интернета.
    Стратегия: отдать из кэша сразу, параллельно обновить кэш из сети. При изменении файлов меняй VERSION и ?v= здесь и в index.html, иначе новый код встретится со старыми стилями. */
-const VERSION = "squash-v12";
+const VERSION = "squash-v13";
 const FILES = [
   "./",
   "index.html",
-  "styles.css?v=12",
-  "mobile.css?v=12",
-  "data.js?v=12",
-  "drills.js?v=12",
-  "guide.js?v=12",
-  "app.js?v=12",
+  "styles.css?v=13",
+  "mobile.css?v=13",
+  "data.js?v=13",
+  "drills.js?v=13",
+  "guide.js?v=13",
+  "app.js?v=13",
   "manifest.webmanifest",
   "icon-192.png",
   "icon-512.png",

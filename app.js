@@ -274,7 +274,7 @@
   const radar = (items, max = 5, size = 300) => {
     const n = items.length,
       c = size / 2,
-      r = c - 46;
+      r = c - 58;
     const pt = (i, v) => {
       const a = -Math.PI / 2 + (i / n) * 2 * Math.PI;
       return [c + Math.cos(a) * r * (v / max), c + Math.sin(a) * r * (v / max)];
@@ -284,11 +284,15 @@
       g += `<polygon points="${items.map((_, i) => pt(i, k).join(",")).join(" ")}" fill="none" stroke="var(--line)"/>`;
     items.forEach((it, i) => {
       const [x, y] = pt(i, max);
-      const [lx, ly] = pt(i, max + 0.9);
-      g += `<line x1="${c}" y1="${c}" x2="${x}" y2="${y}" stroke="var(--line)"/><text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle">${esc(it.short || it.name)}</text>`;
+      // подписи стоят снаружи сетки: слева прижаты вправо, справа — влево
+      const a = -Math.PI / 2 + (i / n) * 2 * Math.PI;
+      const lx = c + Math.cos(a) * (r + 9);
+      const ly = c + Math.sin(a) * (r + 13);
+      const side = Math.abs(Math.cos(a)) < 0.2 ? "middle" : Math.cos(a) > 0 ? "start" : "end";
+      g += `<line x1="${c}" y1="${c}" x2="${x}" y2="${y}" stroke="var(--line)"/><text x="${lx}" y="${ly}" text-anchor="${side}" dominant-baseline="middle">${esc(it.short || it.name)}</text>`;
     });
     const poly = items.map((it, i) => pt(i, it.v || 0).join(",")).join(" ");
-    return `<svg viewBox="0 0 ${size} ${size}" width="100%" style="max-width:${size + 60}px">${g}<polygon points="${poly}" class="radar-fill"/></svg>`;
+    return `<svg viewBox="0 32 ${size} ${size - 64}" width="100%" style="max-width:${size + 60}px">${g}<polygon points="${poly}" class="radar-fill"/></svg>`;
   };
 
   // ---------- plan generator ----------
@@ -852,7 +856,7 @@
     const act = ghostActive(c);
     const p = GHOST_PTS[pt];
     return `<svg class="gcourt" viewBox="0 0 200 260" aria-hidden="true">
-      <rect x="2" y="2" width="196" height="256" class="gc-line"/><path d="M0 3H200" stroke="#e5322b" stroke-width="6"/>
+      <rect x="2" y="2" width="196" height="256" class="gc-line"/><path d="M0 3H200" stroke="var(--red)" stroke-width="6"/>
       <line x1="2" y1="145" x2="198" y2="145" class="gc-line"/>
       <line x1="100" y1="145" x2="100" y2="258" class="gc-line"/>
       <rect x="2" y="145" width="50" height="43" class="gc-line"/>
@@ -1098,7 +1102,7 @@
       <div class="card"><div class="grid g4">
         <label>Длительность, мин<input id="pMin" type="number" min="20" max="120" step="5" value="${p?.minutes || 45}"></label>
         <label>Формат<select id="pMode"><option value="solo">Соло</option><option value="pair" ${p?.mode === "pair" ? "selected" : ""}>С партнёром</option></select></label>
-        <label>Фокус<select id="pFocus"><option value="auto">Авто: 2 самых слабых навыка</option>${D.SKILLS.filter(
+        <label>Фокус<select id="pFocus"><option value="auto">Слабые навыки</option>${D.SKILLS.filter(
           (s) => s.trainable !== false,
         )
           .map(
@@ -1343,7 +1347,7 @@
       V.drills.f || (V.drills.f = { skill: "", mode: "", type: "", q: "" });
     return `<div class="page-head"><div><h1>Упражнения</h1><p class="muted">${D.DRILLS.length} упражнений с нормами. Дважды выполнил норму — усложняй.</p></div></div>
       <div class="card"><div class="grid g4">
-        <label>Поиск<input id="fQ" value="${esc(f.q)}" placeholder="драйв, боаст, гостинг…"></label>
+        <label>Поиск<input id="fQ" value="${esc(f.q)}" placeholder="драйв, боаст"></label>
         <label>Навык<select id="fSkill"><option value="">все</option>${D.SKILLS.map((s) => `<option value="${s.id}" ${f.skill === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
         <label>Формат<select id="fMode"><option value="">все</option><option value="solo" ${f.mode === "solo" ? "selected" : ""}>соло</option><option value="pair" ${f.mode === "pair" ? "selected" : ""}>в паре</option></select></label>
         <label>Тип<select id="fType"><option value="">все</option>${["power", "control", "touch", "move", "game", "pressure"].map((t) => `<option value="${t}" ${f.type === t ? "selected" : ""}>${typeName(t)}</option>`).join("")}</select></label>
